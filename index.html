@@ -78,6 +78,13 @@
             <span>Only TURN Relay</span>
             <input id="forceTurnToggle" type="checkbox" />
           </label>
+          <div class="slider-row" id="pingSimRow" title="Adds simulated round-trip ping (+ms) for both Host and Guest">
+            <div class="slider-label">
+              <span>Ping Sim (Host)</span>
+              <span id="pingSimVal" class="mono">+0 ms</span>
+            </div>
+            <input id="pingSimSlider" type="range" min="0" max="200" step="5" value="0" />
+          </div>
           <div id="lobbyControls" class="p2p-actions">
             <button id="hostRoomBtn" class="primary-btn">Host Room</button>
             <div class="join-row">

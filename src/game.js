@@ -169,6 +169,8 @@ class TennisGame {
       iceSaveBtn: id('iceSaveBtn'),
       forceTurnRow: id('forceTurnRow'),
       forceTurnToggle: id('forceTurnToggle'),
+      pingSimSlider: id('pingSimSlider'),
+      pingSimVal: id('pingSimVal'),
       lobbyControls: id('lobbyControls'),
       hostRoomBtn: id('hostRoomBtn'),
       joinRoomBtn: id('joinRoomBtn'),
@@ -527,6 +529,13 @@ class TennisGame {
     this.dom.forceTurnToggle.addEventListener('change', () => {
       setForceTurnRelay(this.dom.forceTurnToggle.checked);
     });
+    const syncPingSim = () => {
+      const ms = Math.max(0, Math.min(200, Math.round(Number(this.dom.pingSimSlider.value) || 0)));
+      this.dom.pingSimVal.textContent = `+${ms} ms`;
+      this.net.setSimExtraPing(ms);
+    };
+    this.dom.pingSimSlider.addEventListener('input', syncPingSim);
+    syncPingSim();
     this.dom.wsCmdText.textContent = WS_RELAY_CMD;
     this.dom.relaySelect.addEventListener('change', syncRelayUi);
     syncRelayUi();
@@ -671,6 +680,7 @@ class TennisGame {
       this.dom.shotPracticeToggle?.closest('.toggle-row'),
       this.dom.noOutPracticeToggle?.closest('.toggle-row'),
       this.dom.bounceIndicatorToggle?.closest('.toggle-row'),
+      this.dom.pingSimSlider?.closest('.slider-row'),
       this.dom.rematchBtn,
       this.dom.overlayRematchBtn,
       this.dom.restitutionSlider?.closest('.slider-row'),
