@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Real Tennis 3D</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" aria-label="Game controls and settings">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <h1>Real Tennis</h1>
+          <span class="badge-3d">3D</span>
+        </div>
+        <button id="sidebarToggle" class="icon-btn" title="Collapse sidebar (Tab)" aria-label="Toggle sidebar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sidebar-body">
+        <section class="panel">
+          <div class="panel-title">Game Mode</div>
+          <div class="segmented" id="modeSelector" role="tablist">
+            <button class="seg-btn active" data-mode="bot">1P vs Bot</button>
+            <button class="seg-btn" data-mode="online">Online P2P</button>
+          </div>
+        </section>
+
+        <section class="panel" id="botPanel">
+          <div class="panel-title">AI Difficulty</div>
+          <div class="segmented segmented-4" id="difficultySelector">
+            <button class="seg-btn" data-diff="easy">Easy</button>
+            <button class="seg-btn active" data-diff="medium">Medium</button>
+            <button class="seg-btn" data-diff="hard">Hard</button>
+            <button class="seg-btn" data-diff="pro">Pro</button>
+          </div>
+        </section>
+
+        <section class="panel hidden" id="onlinePanel">
+          <div class="panel-title">
+            <span>Online P2P</span>
+            <div class="net-head-right">
+              <span class="net-pill" id="netStatusBadge">Offline</span>
+              <button id="iceBtn" class="mini-btn" title="Configure custom ICE / TURN servers">ICE</button>
+            </div>
+          </div>
+          <div class="net-id-row">
+            <input id="callsignInput" type="text" maxlength="10" placeholder="Callsign" autocomplete="off" spellcheck="false" />
+            <select id="relaySelect" title="Signaling Relay">
+              <option value="nostr" selected>Nostr</option>
+              <option value="mqtt">MQTT</option>
+              <option value="torrent">Torrent</option>
+            </select>
+          </div>
+          <div id="lobbyControls" class="p2p-actions">
+            <button id="hostRoomBtn" class="primary-btn">Host Room</button>
+            <div class="join-row">
+              <input id="roomCodeInput" type="text" maxlength="12" placeholder="CODE" autocomplete="off" spellcheck="false" />
+              <button id="joinRoomBtn" class="secondary-btn">Join</button>
+            </div>
+          </div>
+          <div id="roomActiveBox" class="room-box hidden">
+            <div class="room-code-row">
+              <span class="muted">Room</span>
+              <strong id="roomCodeDisplay" class="room-code">-----</strong>
+              <button id="copyCodeBtn" class="mini-btn" title="Copy invite URL">Copy URL</button>
+            </div>
+            <div class="room-meta-row">
+              <span class="muted" id="sidebarNat">NAT: --</span>
+              <span id="sidebarPing" class="mono">-- ms</span>
+            </div>
+            <div class="room-meta-row">
+              <span class="muted">Rate</span>
+              <span id="sidebarRate" class="mono">0 / 0 pps</span>
+            </div>
+            <button id="leaveRoomBtn" class="danger-btn">Leave Room</button>
+          </div>
+          <div id="iceDrawer" class="ice-drawer hidden">
+            <div class="hint-text">Custom <code>iceServers</code> JSON or TURN URL (saved locally):</div>
+            <textarea id="iceTextarea" rows="2" placeholder='[{"urls":"turn:host:3478","username":"...","credential":"..."}] or https://.../turn/credentials'></textarea>
+            <div class="room-meta-row">
+              <span id="iceMsg" class="hint-text"></span>
+              <button id="iceSaveBtn" class="mini-btn">Save ICE</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-title">Match &amp; Camera</div>
+          <div class="control-row">
+            <label for="setsSelect">Format</label>
+            <select id="setsSelect">
+              <option value="3">First to 3 Games</option>
+              <option value="6" selected>6-Game Set</option>
+              <option value="infinite">Infinite Match (Alt. Serve)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label for="envSelect">Court Surface</label>
+            <select id="envSelect">
+              <option value="hard" selected>Hardcourt (Blue)</option>
+              <option value="clay">Red Clay (Paris)</option>
+              <option value="grass">Championship Grass</option>
+              <option value="indoor">Pro Indoor Arena</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label for="timeSelect">Time of Day</label>
+            <select id="timeSelect">
+              <option value="day" selected>Bright Daylight</option>
+              <option value="sunset">Golden Sunset</option>
+              <option value="night">Night Stadium</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label for="cameraSelect">Camera</label>
+            <select id="cameraSelect">
+              <option value="auto">Auto (By Mode)</option>
+              <option value="p1">Behind Player 1</option>
+              <option value="broadcast">Broadcast 3/4</option>
+              <option value="side">Side Court</option>
+            </select>
+          </div>
+          <label class="toggle-row" for="servePracticeToggle">
+            <span>Serve Practice</span>
+            <input id="servePracticeToggle" type="checkbox" />
+          </label>
+          <label class="toggle-row" for="shotPracticeToggle">
+            <span>Infinite Shot Practice</span>
+            <input id="shotPracticeToggle" type="checkbox" />
+          </label>
+          <label class="toggle-row" for="noOutPracticeToggle">
+            <span>No Out (Opponent Side)</span>
+            <input id="noOutPracticeToggle" type="checkbox" />
+          </label>
+          <label class="toggle-row" for="bounceIndicatorToggle">
+            <span>Bounce Indicator</span>
+            <input id="bounceIndicatorToggle" type="checkbox" checked />
+          </label>
+          <div class="btn-row">
+            <button id="rematchBtn" class="secondary-btn flex-1">Rematch</button>
+            <button id="muteBtn" class="secondary-btn" title="Toggle Audio">SFX: On</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-title">Input Tuning</div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Sensitivity</span>
+              <span id="sensVal" class="mono">0.80×</span>
+            </div>
+            <input id="sensSlider" type="range" min="0.4" max="2.4" step="0.05" value="0.8" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Gamepad Deadzone</span>
+              <span id="deadzoneVal" class="mono">0.10</span>
+            </div>
+            <input id="deadzoneSlider" type="range" min="0.02" max="0.30" step="0.01" value="0.10" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Racket Restitution</span>
+              <span id="restitutionVal" class="mono">0.72</span>
+            </div>
+            <input id="restitutionSlider" type="range" min="0.30" max="1.04" step="0.02" value="0.72" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Paddle Force</span>
+              <span id="forceMultVal" class="mono">1.00×</span>
+            </div>
+            <input id="forceMultSlider" type="range" min="0" max="1.0" step="0.05" value="1.0" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Serve Force</span>
+              <span id="serveForceVal" class="mono">1.50×</span>
+            </div>
+            <input id="serveForceSlider" type="range" min="1.00" max="2.50" step="0.05" value="1.50" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Max Ball Speed</span>
+              <span id="maxBallSpeedVal" class="mono">20.0 m/s</span>
+            </div>
+            <input id="maxBallSpeedSlider" type="range" min="0" max="45.0" step="0.5" value="20.0" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Max Swing Speed</span>
+              <span id="maxSwingSpeedVal" class="mono">9.0 m/s</span>
+            </div>
+            <input id="maxSwingSpeedSlider" type="range" min="0" max="24.0" step="0.5" value="9.0" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>RT Travel Distance</span>
+              <span id="rtReachVal" class="mono">1.50 m</span>
+            </div>
+            <input id="rtReachSlider" type="range" min="0.10" max="1.50" step="0.05" value="1.50" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Max Pitch Angle</span>
+              <span id="maxPitchVal" class="mono">29°</span>
+            </div>
+            <input id="maxPitchSlider" type="range" min="15" max="85" step="1" value="29" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Max Yaw Angle</span>
+              <span id="maxYawVal" class="mono">15°</span>
+            </div>
+            <input id="maxYawSlider" type="range" min="15" max="85" step="1" value="15" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>LT Net Clearance (1→0)</span>
+              <span id="ltClearanceRangeVal" class="mono">0.20 – 0.95 m</span>
+            </div>
+            <div class="dual-range" id="ltClearanceDualRange">
+              <div class="dual-range-track"></div>
+              <div class="dual-range-fill" id="ltClearanceFill"></div>
+              <input id="minLtClearanceSlider" type="range" min="0.05" max="6.00" step="0.05" value="0.20" aria-label="Minimum net clearance at full LT" />
+              <input id="maxLtClearanceSlider" type="range" min="0.05" max="6.00" step="0.05" value="0.95" aria-label="Maximum net clearance at zero LT" />
+            </div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Auto-Height Limits</span>
+              <span id="autoHeightRangeVal" class="mono">0.14 – 1.90 m</span>
+            </div>
+            <div class="dual-range" id="autoHeightDualRange">
+              <div class="dual-range-track"></div>
+              <div class="dual-range-fill" id="autoHeightFill"></div>
+              <input id="minAutoHeightSlider" type="range" min="0.05" max="2.60" step="0.01" value="0.14" aria-label="Minimum auto height" />
+              <input id="maxAutoHeightSlider" type="range" min="0.05" max="2.60" step="0.01" value="1.90" aria-label="Maximum auto height" />
+            </div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Ball Size</span>
+              <span id="ballSizeVal" class="mono">7.0 cm</span>
+            </div>
+            <input id="ballSizeSlider" type="range" min="0.035" max="0.120" step="0.005" value="0.070" />
+          </div>
+          <label class="toggle-row" for="autoDepthToggle">
+            <span>Auto-Depth (Z-Follow)</span>
+            <input id="autoDepthToggle" type="checkbox" />
+          </label>
+          <div class="gamepad-status" id="gamepadStatus">
+            <span class="dot"></span>
+            <span>No gamepad detected</span>
+          </div>
+        </section>
+
+        <details class="panel controls-guide">
+          <summary class="panel-title guide-summary">
+            <span>Controls Guide</span>
+            <span class="chevron">▸</span>
+          </summary>
+          <div class="guide-body">
+            <div class="guide-block">
+              <div class="guide-heading">Gamepad (Dual-Rumble)</div>
+              <ul>
+                <li><strong>Left Stick:</strong> Move Left / Right &amp; Forward / Back</li>
+                <li><strong>Right Stick:</strong> Pure Court Aim (X Left/Right, Y Short/Deep)</li>
+                <li><strong>Left Trigger (LT):</strong> 0 = High Arc &rarr; 1 = Low Net-Skim (tunable range)</li>
+                <li><strong>Right Trigger (RT):</strong> Digital shot trigger</li>
+                <li><strong>Right Bumper (RB):</strong> Hold (0&ndash;2 s) &amp; release for serve height</li>
+                <li><strong>Start / Menu:</strong> Restart game</li>
+              </ul>
+            </div>
+            <div class="guide-block">
+              <div class="guide-heading">Mouse + Keyboard</div>
+              <ul>
+                <li><strong>W / A / S / D:</strong> Move across court &amp; forward/back</li>
+                <li><strong>Mouse Move:</strong> Pure Court Aim (X Left/Right, Y Short/Deep)</li>
+                <li><strong>Shift (Hold):</strong> Fast Net-Skim Drive (default = High Lob)</li>
+                <li><strong>Left Click:</strong> Shot trigger &bull; <strong>Space / Right Click:</strong> Hold (0&ndash;2 s) &amp; release serve</li>
+                <li><strong>R:</strong> Reset &bull; <strong>F:</strong> Fullscreen</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <main id="viewport">
+      <canvas id="gameCanvas"></canvas>
+
+      <button id="expandSidebarBtn" class="floating-chip hidden" title="Open menu (Tab)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+        <span>Menu</span>
+      </button>
+
+      <div id="scoreboard" aria-live="polite">
+        <div class="score-player p1">
+          <span class="serve-dot active" id="p1ServeDot" title="Serving"></span>
+          <span class="player-name" id="p1Name">P1</span>
+          <span class="set-score" id="p1Sets">0</span>
+          <span class="point-score" id="p1Points">0</span>
+        </div>
+        <div class="score-center">
+          <span id="setLabel">G1</span>
+        </div>
+        <div class="score-player p2">
+          <span class="point-score" id="p2Points">0</span>
+          <span class="set-score" id="p2Sets">0</span>
+          <span class="player-name" id="p2Name">BOT</span>
+          <span class="serve-dot" id="p2ServeDot" title="Serving"></span>
+        </div>
+      </div>
+
+      <div id="telemetryRow">
+        <span class="tele-pill hidden" id="hudPingPill">RTT: -- ms</span>
+        <span class="tele-pill hidden" id="shotTelePill">FLAT • 0 km/h</span>
+      </div>
+
+      <div id="callout" class="hidden"></div>
+
+      <div id="matchOverlay" class="hidden">
+        <div class="match-card">
+          <div class="match-kicker">MATCH COMPLETE</div>
+          <h2 id="winnerTitle">Player 1 Wins!</h2>
+          <p id="winnerSummary">Games: 6 – 3</p>
+          <button id="overlayRematchBtn" class="primary-btn">Play Rematch</button>
+        </div>
+      </div>
+
+      <div id="netBanner" class="hidden">
+        <div class="match-card">
+          <div class="match-kicker">MULTIPLAYER NOTICE</div>
+          <p id="netBannerMsg">Connection notice</p>
+          <div class="btn-row">
+            <button id="netBannerRetryBtn" class="primary-btn flex-1 hidden">Retry</button>
+            <button id="netBannerSoloBtn" class="secondary-btn flex-1">Return to Solo</button>
+            <button id="netBannerHostBtn" class="secondary-btn flex-1 hidden">Host New</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>
