@@ -19,6 +19,7 @@ export const NET_CFG = {
   ICE_TIMEOUT_MS: 25000,
   HELLO_RETRY_MS: 1200,
   TURN_CREDENTIALS_URL: '',
+  FORCE_TURN_RELAY: false, // true -> force TURN relay only ('relay'); false -> normal P2P/STUN first, TURN fallback ('all')
   ROOM_CHARS: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
   ROOM_LEN: 5,
 };
@@ -35,8 +36,27 @@ export const DEFAULT_ICE_SERVERS = [
 ];
 
 const ICE_STORAGE_KEY = 'realtennis_ice_json';
+const FORCE_TURN_STORAGE_KEY = 'realtennis_force_turn';
 const TURN_CACHE_TTL_MS = 60_000;
 let cachedTurnFetch = { url: '', at: 0, servers: [] };
+
+export function getForceTurnRelay() {
+  try {
+    const saved = localStorage.getItem(FORCE_TURN_STORAGE_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch {}
+  return Boolean(NET_CFG.FORCE_TURN_RELAY);
+}
+
+export function setForceTurnRelay(enabled) {
+  const val = Boolean(enabled);
+  NET_CFG.FORCE_TURN_RELAY = val;
+  try {
+    localStorage.setItem(FORCE_TURN_STORAGE_KEY, val ? '1' : '0');
+  } catch {}
+  return val;
+}
 
 export function generateRoomCode() {
   let code = '';
@@ -579,6 +599,7 @@ export class P2PNetwork {
             rtcConfig: {
               iceServers,
               iceCandidatePoolSize: 4,
+              iceTransportPolicy: getForceTurnRelay() ? 'relay' : 'all',
             },
           },
           roomName

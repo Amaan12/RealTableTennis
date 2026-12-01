@@ -37,6 +37,8 @@ import {
   getLaunchParamsFromUrl,
   getSavedIceJson,
   saveIceJson,
+  getForceTurnRelay,
+  setForceTurnRelay,
   sanitizeRoomCode,
 } from './net.js';
 
@@ -165,6 +167,8 @@ class TennisGame {
       iceTextarea: id('iceTextarea'),
       iceMsg: id('iceMsg'),
       iceSaveBtn: id('iceSaveBtn'),
+      forceTurnRow: id('forceTurnRow'),
+      forceTurnToggle: id('forceTurnToggle'),
       lobbyControls: id('lobbyControls'),
       hostRoomBtn: id('hostRoomBtn'),
       joinRoomBtn: id('joinRoomBtn'),
@@ -517,7 +521,12 @@ class TennisGame {
     const syncRelayUi = () => {
       const isWs = this.dom.relaySelect.value === 'ws';
       this.dom.wsRelayBox.classList.toggle('hidden', !isWs);
+      this.dom.forceTurnRow.classList.toggle('hidden', isWs);
     };
+    this.dom.forceTurnToggle.checked = getForceTurnRelay();
+    this.dom.forceTurnToggle.addEventListener('change', () => {
+      setForceTurnRelay(this.dom.forceTurnToggle.checked);
+    });
     this.dom.wsCmdText.textContent = WS_RELAY_CMD;
     this.dom.relaySelect.addEventListener('change', syncRelayUi);
     syncRelayUi();
