@@ -168,19 +168,38 @@ async function getActiveIceServers() {
   return DEFAULT_ICE_SERVERS;
 }
 
-async function inspectPeerNat(peerInfo) {
+function round3(n) {
+  return Math.round((Number(n) || 0) * 1000) / 1000;
+}
+
+function estimatePayloadBytes(obj) {
+  try {
+    return JSON.stringify(obj).length + 48;
+  } catch {
+    return 64;
+  }
+}
+
+async function inspectPeerStats(peerInfo) {
   const pc = peerInfo?.connection || (typeof peerInfo?.getStats === 'function' ? peerInfo : null);
+  const baseNat = peerInfo?.direct === false ? 'Relayed (Mesh)' : 'P2P';
   if (!pc || typeof pc.getStats !== 'function') {
-    return peerInfo?.direct === false ? 'Relayed (Mesh)' : 'P2P';
+    return { natType: baseNat, bytesSent: 0, bytesReceived: 0, statsRttMs: null };
   }
   try {
     const stats = await pc.getStats();
     let localType = '';
     let remoteType = '';
     let nominatedPair = null;
+    let dcBytesSent = 0;
+    let dcBytesRecv = 0;
     stats.forEach((report) => {
       if (report.type === 'transport' && report.selectedCandidatePairId) {
         nominatedPair = stats.get(report.selectedCandidatePairId);
+      }
+      if (report.type === 'data-channel') {
+        dcBytesSent += report.bytesSent || 0;
+        dcBytesRecv += report.bytesReceived || 0;
       }
     });
     if (!nominatedPair) {
@@ -190,18 +209,32 @@ async function inspectPeerNat(peerInfo) {
         }
       });
     }
+    let natType = 'Direct P2P';
+    let bytesSent = dcBytesSent;
+    let bytesReceived = dcBytesRecv;
+    let statsRttMs = null;
     if (nominatedPair) {
       localType = stats.get(nominatedPair.localCandidateId)?.candidateType || '';
       remoteType = stats.get(nominatedPair.remoteCandidateId)?.candidateType || '';
+      if (typeof nominatedPair.bytesSent === 'number' && nominatedPair.bytesSent > 0) {
+        bytesSent = nominatedPair.bytesSent;
+      }
+      if (typeof nominatedPair.bytesReceived === 'number' && nominatedPair.bytesReceived > 0) {
+        bytesReceived = nominatedPair.bytesReceived;
+      }
+      if (typeof nominatedPair.currentRoundTripTime === 'number' && nominatedPair.currentRoundTripTime > 0) {
+        statsRttMs = Math.round(nominatedPair.currentRoundTripTime * 1000);
+      }
     }
-    if (localType === 'relay' || remoteType === 'relay') return 'TURN Relay';
-    if (localType === 'srflx' || remoteType === 'srflx' || localType === 'prflx' || remoteType === 'prflx') {
-      return 'STUN NAT';
+    if (localType === 'relay' || remoteType === 'relay') natType = 'TURN Relay';
+    else if (localType === 'srflx' || remoteType === 'srflx' || localType === 'prflx' || remoteType === 'prflx') {
+      natType = 'STUN NAT';
+    } else if (localType === 'host' && remoteType === 'host') {
+      natType = 'Direct LAN';
     }
-    if (localType === 'host' && remoteType === 'host') return 'Direct LAN';
-    return 'Direct P2P';
+    return { natType, bytesSent, bytesReceived, statsRttMs };
   } catch {
-    return 'P2P';
+    return { natType: 'P2P', bytesSent: 0, bytesReceived: 0, statsRttMs: null };
   }
 }
 
@@ -226,9 +259,14 @@ export class P2PNetwork {
     this.act = null;
     this.connected = false;
     this.rttMs = null;
+    this.remoteRttMs = null;
     this.natType = '';
+    this.remoteNat = '';
     this.txRate = 0;
     this.rxRate = 0;
+    this.txKbps = 0;
+    this.rxKbps = 0;
+    this.totalBytes = 0;
 
     this._remotePeerId = '';
     this._connectedPeers = new Set();
@@ -239,6 +277,13 @@ export class P2PNetwork {
     this._connectEpoch = 0;
     this._txCountWindow = 0;
     this._rxCountWindow = 0;
+    this._txBytesAppWindow = 0;
+    this._rxBytesAppWindow = 0;
+    this._totalAppBytes = 0;
+    this._prevWireSent = 0;
+    this._prevWireRecv = 0;
+    this._prevWireAt = 0;
+    this._hasWireStats = false;
     this._joinTimer = null;
     this._monitorTimer = null;
     this._hbTimer = null;
@@ -257,6 +302,34 @@ export class P2PNetwork {
     }
   }
 
+  _trackTx(payload) {
+    this._txCountWindow++;
+    const b = estimatePayloadBytes(payload);
+    this._txBytesAppWindow += b;
+    this._totalAppBytes += b;
+  }
+
+  _trackRx(payload) {
+    this._rxCountWindow++;
+    const b = estimatePayloadBytes(payload);
+    this._rxBytesAppWindow += b;
+    this._totalAppBytes += b;
+  }
+
+  _emitTraffic() {
+    this.onTrafficRate({
+      txRate: this.txRate,
+      rxRate: this.rxRate,
+      txKbps: this.txKbps,
+      rxKbps: this.rxKbps,
+      totalBytes: this.totalBytes,
+      rttMs: this.rttMs,
+      natType: this.natType,
+      remoteRttMs: this.remoteRttMs,
+      remoteNat: this.remoteNat,
+    });
+  }
+
   _emitStatus(phase, text, extra = {}) {
     this.onStatus({
       phase,
@@ -265,9 +338,14 @@ export class P2PNetwork {
       roomCode: this.roomCode,
       peerCount: this._connectedPeers.size,
       rttMs: this.rttMs,
+      remoteRttMs: this.remoteRttMs,
       natType: this.natType,
+      remoteNat: this.remoteNat,
       txRate: this.txRate,
       rxRate: this.rxRate,
+      txKbps: this.txKbps,
+      rxKbps: this.rxKbps,
+      totalBytes: this.totalBytes,
       text,
       ...extra,
     });
@@ -328,7 +406,14 @@ export class P2PNetwork {
         this.rxRate = this._rxCountWindow;
         this._txCountWindow = 0;
         this._rxCountWindow = 0;
-        this.onTrafficRate({ txRate: this.txRate, rxRate: this.rxRate });
+        if (!this._hasWireStats) {
+          this.txKbps = this._txBytesAppWindow / 1024;
+          this.rxKbps = this._rxBytesAppWindow / 1024;
+          this.totalBytes = this._totalAppBytes;
+        }
+        this._txBytesAppWindow = 0;
+        this._rxBytesAppWindow = 0;
+        this._emitTraffic();
       }, 1000);
 
       joinedRoom.onError?.((err) => {
@@ -360,9 +445,41 @@ export class P2PNetwork {
         evaluate();
       };
 
+      const samplePeerMetrics = async (statusText) => {
+        if (!this.room || !this._remotePeerId) return;
+        let pingMs = null;
+        try {
+          const p = await this.room.ping(this._remotePeerId);
+          if (typeof p === 'number') pingMs = Math.round(p);
+        } catch {}
+        const peerInfo = this.room.getPeers?.()?.[this._remotePeerId];
+        const info = await inspectPeerStats(peerInfo);
+        this.natType = info.natType || this.natType;
+        const chosenPing = pingMs ?? info.statsRttMs;
+        if (typeof chosenPing === 'number') {
+          this.rttMs = chosenPing;
+          this.onPing(this.rttMs);
+        }
+        const now = performance.now();
+        if (info.bytesSent + info.bytesReceived > 0) {
+          this._hasWireStats = true;
+          if (this._prevWireAt > 0 && now > this._prevWireAt) {
+            const elapsedSec = (now - this._prevWireAt) / 1000;
+            this.txKbps = Math.max(0, (info.bytesSent - this._prevWireSent) / 1024 / elapsedSec);
+            this.rxKbps = Math.max(0, (info.bytesReceived - this._prevWireRecv) / 1024 / elapsedSec);
+          }
+          this._prevWireSent = info.bytesSent;
+          this._prevWireRecv = info.bytesReceived;
+          this._prevWireAt = now;
+          this.totalBytes = info.bytesSent + info.bytesReceived;
+        }
+        this._emitTraffic();
+        this._emitStatus('connected', statusText || `Connected (${this.natType})`);
+      };
+
       if (this.role === 'host') {
         this.natType = 'Host';
-        this.rttMs = 0;
+        this.rttMs = null;
         this._emitStatus('hosting', `Waiting in ${this.roomCode}...`);
 
         joinedRoom.onPeerJoin((info) => {
@@ -378,30 +495,18 @@ export class P2PNetwork {
             this._remotePeerId = '';
             this.connected = false;
             this.natType = 'Host';
-            this.rttMs = 0;
+            this.rttMs = null;
+            this.remoteRttMs = null;
+            this.remoteNat = '';
             this._emitStatus('hosting', `Peer left • Waiting in ${this.roomCode}`);
             this.onDisconnected('Guest left the room');
           }
         });
 
-        const sampleHostNat = async () => {
-          if (!this.room || this.role !== 'host' || !this._remotePeerId) return;
-          try {
-            const ping = await this.room.ping(this._remotePeerId);
-            if (typeof ping === 'number') {
-              this.rttMs = Math.round(ping);
-              this.onPing(this.rttMs);
-            }
-          } catch {}
-          const peerInfo = this.room.getPeers?.()?.[this._remotePeerId];
-          this.natType = await inspectPeerNat(peerInfo);
-          this._emitStatus('connected', `Connected (${this.natType})`);
-        };
-
         this.act.hello.onMessage((data, meta) => {
           const peerId = meta?.peerId;
           if (!peerId) return;
-          this._rxCountWindow++;
+          this._trackRx(data);
           this._connectedPeers.add(peerId);
           if (this._remotePeerId && this._remotePeerId !== peerId) {
             this.act.reject.send({ reason: 'Room full (2/2 players)' }, { target: peerId }).catch(() => {});
@@ -410,33 +515,42 @@ export class P2PNetwork {
           this._remotePeerId = peerId;
           this.connected = true;
           const welcomePayload = this.onGuestHello ? this.onGuestHello(peerId, data) : {};
-          this._txCountWindow++;
+          this._trackTx(welcomePayload);
           this.act.welcome.send(welcomePayload, { target: peerId }).catch(() => {});
           this._emitStatus('connected', `Connected (${this.roomCode})`);
           this.onConnected('host', data);
-          setTimeout(sampleHostNat, 450);
+          setTimeout(() => samplePeerMetrics(), 450);
         });
 
         this.act.pose.onMessage((data, meta) => {
           if (meta?.peerId !== this._remotePeerId) return;
-          this._rxCountWindow++;
+          this._trackRx(data);
           this.onRemotePose(data);
         });
 
         this.act.ev.onMessage((data, meta) => {
           if (meta?.peerId !== this._remotePeerId) return;
-          this._rxCountWindow++;
+          this._trackRx(data);
           this.onReliableMessage(data);
+        });
+
+        this.act.hb.onMessage((data, meta) => {
+          if (meta?.peerId !== this._remotePeerId) return;
+          this._trackRx(data);
+          if (typeof data?.rtt === 'number') this.remoteRttMs = data.rtt;
+          if (data?.nat) this.remoteNat = data.nat;
+          this._emitTraffic();
         });
 
         this._hbTimer = setInterval(() => {
           if (this.connected && this._remotePeerId) {
-            this._txCountWindow++;
-            this.act.hb.send({ t: Date.now() }, { target: this._remotePeerId }).catch(() => {});
+            const pkt = { t: Date.now(), rtt: this.rttMs, nat: this.natType };
+            this._trackTx(pkt);
+            this.act.hb.send(pkt, { target: this._remotePeerId }).catch(() => {});
           }
         }, NET_CFG.HEARTBEAT_MS);
 
-        this._monitorTimer = setInterval(sampleHostNat, 2000);
+        this._monitorTimer = setInterval(() => samplePeerMetrics(), 1500);
         return { ok: true, roomCode: this.roomCode };
       }
 
@@ -499,16 +613,7 @@ export class P2PNetwork {
           this.onDisconnected('Connection to Host timed out');
           return;
         }
-        try {
-          const ping = await this.room.ping(this._remotePeerId);
-          if (typeof ping === 'number') {
-            this.rttMs = Math.round(ping);
-            this.onPing(this.rttMs);
-          }
-        } catch {}
-        const peerInfo = this.room.getPeers?.()?.[this._remotePeerId];
-        this.natType = await inspectPeerNat(peerInfo);
-        this._emitStatus('connected', `Room ${this.roomCode}`);
+        await samplePeerMetrics(`Room ${this.roomCode}`);
       };
 
       this.act.welcome.onMessage((data, meta) => {
@@ -517,7 +622,7 @@ export class P2PNetwork {
         for (const k of ['_joinTimer', '_helloRetryTimer', '_preConnectDiagTimer']) {
           if (this[k]) { clearInterval(this[k]); clearTimeout(this[k]); this[k] = null; }
         }
-        this._rxCountWindow++;
+        this._trackRx(data);
         this._remotePeerId = peerId;
         this.connected = true;
         this._lastHostMsgAt = Date.now();
@@ -526,34 +631,44 @@ export class P2PNetwork {
         this.onConnected('guest', data);
         this._emitStatus('connected', `Connected to ${this.roomCode}`);
         setTimeout(sampleGuestHost, 450);
-        this._monitorTimer = setInterval(sampleGuestHost, 2000);
+        this._monitorTimer = setInterval(sampleGuestHost, 1500);
+        this._hbTimer = setInterval(() => {
+          if (this.connected && this._remotePeerId) {
+            const pkt = { t: Date.now(), rtt: this.rttMs, nat: this.natType };
+            this._trackTx(pkt);
+            this.act.hb.send(pkt, { target: this._remotePeerId }).catch(() => {});
+          }
+        }, NET_CFG.HEARTBEAT_MS);
       });
 
       this.act.pose.onMessage((data, meta) => {
         if (meta?.peerId !== this._remotePeerId) return;
-        this._rxCountWindow++;
+        this._trackRx(data);
         this._lastHostMsgAt = Date.now();
         this.onRemotePose(data);
       });
 
       this.act.snap.onMessage((data, meta) => {
         if (meta?.peerId !== this._remotePeerId) return;
-        this._rxCountWindow++;
+        this._trackRx(data);
         this._lastHostMsgAt = Date.now();
         this.onSnapshot(data);
       });
 
       this.act.ev.onMessage((data, meta) => {
         if (meta?.peerId !== this._remotePeerId) return;
-        this._rxCountWindow++;
+        this._trackRx(data);
         this._lastHostMsgAt = Date.now();
         this.onReliableMessage(data);
       });
 
-      this.act.hb.onMessage((_, meta) => {
+      this.act.hb.onMessage((data, meta) => {
         if (meta?.peerId === this._remotePeerId) {
-          this._rxCountWindow++;
+          this._trackRx(data);
           this._lastHostMsgAt = Date.now();
+          if (typeof data?.rtt === 'number') this.remoteRttMs = data.rtt;
+          if (data?.nat) this.remoteNat = data.nat;
+          this._emitTraffic();
         }
       });
 
@@ -593,37 +708,35 @@ export class P2PNetwork {
 
   sendPose(pose) {
     if (!this.connected || !this.act?.pose || !this._remotePeerId) return;
-    this._txCountWindow++;
-    this.act.pose.send(
-      {
-        x: pose.x,
-        zd: pose.zDist,
-        h: pose.height,
-        y: pose.yaw,
-        p: pose.pitch,
-        rl: pose.roll,
-        rt: pose.rtPush,
-        pw: pose.powerLevel ?? 0,
-        px: pose.pos.x,
-        py: pose.pos.y,
-        pz: pose.pos.z,
-        vx: pose.vel.x,
-        vy: pose.vel.y,
-        vz: pose.vel.z,
-      },
-      { target: this._remotePeerId }
-    ).catch(() => {});
+    const pkt = {
+      x: round3(pose.x),
+      zd: round3(pose.zDist),
+      h: round3(pose.height),
+      y: round3(pose.yaw),
+      p: round3(pose.pitch),
+      rl: round3(pose.roll),
+      rt: round3(pose.rtPush),
+      pw: round3(pose.powerLevel ?? 0),
+      px: round3(pose.pos.x),
+      py: round3(pose.pos.y),
+      pz: round3(pose.pos.z),
+      vx: round3(pose.vel.x),
+      vy: round3(pose.vel.y),
+      vz: round3(pose.vel.z),
+    };
+    this._trackTx(pkt);
+    this.act.pose.send(pkt, { target: this._remotePeerId }).catch(() => {});
   }
 
   sendSnapshot(snap) {
     if (!this.connected || this.role !== 'host' || !this.act?.snap || !this._remotePeerId) return;
-    this._txCountWindow++;
+    this._trackTx(snap);
     this.act.snap.send(snap, { target: this._remotePeerId }).catch(() => {});
   }
 
   sendReliable(obj) {
     if (!this.connected || !this.act?.ev || !this._remotePeerId) return;
-    this._txCountWindow++;
+    this._trackTx(obj);
     this.act.ev.send(obj, { target: this._remotePeerId }).catch(() => {});
   }
 
@@ -638,11 +751,23 @@ export class P2PNetwork {
     this._remotePeerId = '';
     this.connected = false;
     this.rttMs = null;
+    this.remoteRttMs = null;
     this.natType = '';
+    this.remoteNat = '';
     this.txRate = 0;
     this.rxRate = 0;
+    this.txKbps = 0;
+    this.rxKbps = 0;
+    this.totalBytes = 0;
     this._txCountWindow = 0;
     this._rxCountWindow = 0;
+    this._txBytesAppWindow = 0;
+    this._rxBytesAppWindow = 0;
+    this._totalAppBytes = 0;
+    this._prevWireSent = 0;
+    this._prevWireRecv = 0;
+    this._prevWireAt = 0;
+    this._hasWireStats = false;
     this._sawSignalingPeer = false;
     this._iceFailed = false;
     this._connectedPeers.clear();

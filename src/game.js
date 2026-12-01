@@ -79,7 +79,7 @@ class TennisGame {
       onWelcome: (data) => this._onWelcome(data),
       onConnected: (role) => this._onP2PConnected(role),
       onDisconnected: (reason) => this._onP2PDisconnected(reason),
-      onTrafficRate: ({ txRate, rxRate }) => this._updateTrafficRate(txRate, rxRate),
+      onTrafficRate: (stats) => this._updateTrafficRate(stats),
     });
 
     this.mode = 'bot'; // 'bot' | 'online'
@@ -169,6 +169,9 @@ class TennisGame {
       sidebarNat: id('sidebarNat'),
       sidebarPing: id('sidebarPing'),
       sidebarRate: id('sidebarRate'),
+      sidebarBw: id('sidebarBw'),
+      sidebarTotalBw: id('sidebarTotalBw'),
+      playerPingList: id('playerPingList'),
       netBanner: id('netBanner'),
       netBannerMsg: id('netBannerMsg'),
       netBannerRetryBtn: id('netBannerRetryBtn'),
@@ -789,12 +792,71 @@ class TennisGame {
 
   _updatePing(ms) {
     this.dom.sidebarPing.textContent = `${ms} ms`;
-    this.dom.hudPingPill.textContent = `RTT: ${ms} ms`;
+    this._renderHudNetPill();
+    this._renderPlayerPings();
   }
 
-  _updateTrafficRate(txRate, rxRate) {
+  _updateTrafficRate(stats) {
+    const s = stats || {};
     if (this.dom.sidebarRate) {
-      this.dom.sidebarRate.textContent = `${txRate}↑ / ${rxRate}↓ pps`;
+      this.dom.sidebarRate.textContent = `${s.txRate || 0}↑ / ${s.rxRate || 0}↓ pps`;
+    }
+    if (this.dom.sidebarBw) {
+      this.dom.sidebarBw.textContent = `${(s.txKbps || 0).toFixed(1)}↑ / ${(s.rxKbps || 0).toFixed(1)}↓ KB/s`;
+    }
+    if (this.dom.sidebarTotalBw) {
+      const mb = (s.totalBytes || 0) / (1024 * 1024);
+      this.dom.sidebarTotalBw.textContent = `${mb.toFixed(2)} MB`;
+    }
+    this._renderHudNetPill();
+    this._renderPlayerPings();
+  }
+
+  _renderHudNetPill() {
+    if (!this.dom.hudPingPill) return;
+    const p1 = this.dom.p1Name?.textContent || 'P1';
+    const p2 = this.dom.p2Name?.textContent || 'P2';
+    const rttTxt = typeof this.net.rttMs === 'number' ? `${this.net.rttMs} ms` : '-- ms';
+    const totKbps = ((this.net.txKbps || 0) + (this.net.rxKbps || 0)).toFixed(1);
+    const nat = this.net.natType ? ` • ${this.net.natType}` : '';
+    this.dom.hudPingPill.textContent = `${p1}↔${p2}: ${rttTxt} • ${totKbps} KB/s${nat}`;
+  }
+
+  _renderPlayerPings() {
+    const el = this.dom.playerPingList;
+    if (!el) return;
+    const myTag = (this.dom.callsignInput?.value || 'YOU').trim().toUpperCase().slice(0, 10) || 'YOU';
+    const oppTag = (this.remoteName || 'OPP').trim().toUpperCase().slice(0, 10) || 'OPP';
+    const hostName = this.localPlayerIndex === 0 ? myTag : oppTag;
+    const guestName = this.localPlayerIndex === 1 ? myTag : oppTag;
+    const peerPing = typeof this.net.rttMs === 'number' ? `${this.net.rttMs} ms` : '-- ms';
+    const remoteReported = typeof this.net.remoteRttMs === 'number' ? `${this.net.remoteRttMs} ms` : peerPing;
+
+    const hostMeta =
+      this.localPlayerIndex === 0
+        ? `0 ms (Host) • ${this.net.natType || 'Host'}`
+        : `${peerPing} • ${this.net.remoteNat || 'Host'}`;
+    const guestMeta = !this.net.connected
+      ? 'Waiting...'
+      : this.localPlayerIndex === 1
+      ? `${peerPing} • ${this.net.natType || 'P2P'}`
+      : `${remoteReported} • ${this.net.natType || 'P2P'}`;
+
+    el.innerHTML = '';
+    for (const [label, meta] of [
+      [`P1 ${hostName}`, hostMeta],
+      [`P2 ${guestName}`, guestMeta],
+    ]) {
+      const row = document.createElement('div');
+      row.className = 'player-ping-row';
+      const n = document.createElement('span');
+      n.className = 'player-ping-name';
+      n.textContent = label;
+      const m = document.createElement('span');
+      m.className = 'player-ping-meta';
+      m.textContent = meta;
+      row.append(n, m);
+      el.appendChild(row);
     }
   }
 
@@ -822,11 +884,15 @@ class TennisGame {
     this.localPlayerIndex = role === 'host' ? 0 : 1;
     this._syncGuestLocks();
     this._refreshScoreboard();
+    this._renderPlayerPings();
+    this._renderHudNetPill();
     this.showCallout('P2P CONNECTED!', 1.5);
   }
 
   _onP2PDisconnected(reason) {
     const msg = reason || 'Peer disconnected';
+    this._renderPlayerPings();
+    this._renderHudNetPill();
     this.showCallout('PEER DISCONNECTED', 2.0);
     if (this.mode === 'online' && this.net.role === 'guest') {
       this._showNetBanner(`${msg}. Return to Solo or Host a new room.`, false);
@@ -834,13 +900,14 @@ class TennisGame {
   }
 
   _buildSnapshotPayload() {
+    const r3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
     return {
       seq: ++this.snapSeq,
       ackGuestHitSeq: this.remoteLastHitSeq,
       active: this.ball.active,
-      pos: { ...this.ball.pos },
-      vel: { ...this.ball.vel },
-      spin: { ...this.ball.spin },
+      pos: { x: r3(this.ball.pos.x), y: r3(this.ball.pos.y), z: r3(this.ball.pos.z) },
+      vel: { x: r3(this.ball.vel.x), y: r3(this.ball.vel.y), z: r3(this.ball.vel.z) },
+      spin: { x: r3(this.ball.spin.x), y: r3(this.ball.spin.y), z: r3(this.ball.spin.z) },
       rallyPhase: this.rallyPhase,
       lastHitter: this.lastHitter,
       expectingSide: this.expectingSide,

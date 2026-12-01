@@ -83,9 +83,18 @@
               <span id="sidebarPing" class="mono">-- ms</span>
             </div>
             <div class="room-meta-row">
-              <span class="muted">Rate</span>
-              <span id="sidebarRate" class="mono">0 / 0 pps</span>
+              <span class="muted">Packets</span>
+              <span id="sidebarRate" class="mono">0↑ / 0↓ pps</span>
             </div>
+            <div class="room-meta-row">
+              <span class="muted">Bandwidth</span>
+              <span id="sidebarBw" class="mono">0.0↑ / 0.0↓ KB/s</span>
+            </div>
+            <div class="room-meta-row">
+              <span class="muted">Session Data</span>
+              <span id="sidebarTotalBw" class="mono">0.00 MB</span>
+            </div>
+            <div id="playerPingList" class="player-ping-list"></div>
             <button id="leaveRoomBtn" class="danger-btn">Leave Room</button>
           </div>
           <div id="iceDrawer" class="ice-drawer hidden">
