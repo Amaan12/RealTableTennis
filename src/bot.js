@@ -89,9 +89,22 @@ function moveTowards(cur, target, maxStep) {
 }
 
 export class BotPlayer {
-  constructor(difficulty = 'medium') {
+  constructor(difficulty = 'medium', playerIndex = 1) {
     this.difficulty = difficulty;
+    this.playerIndex = playerIndex === 0 ? 0 : 1;
+    this.side = this.playerIndex === 0 ? 1 : -1;
+    this.oppSide = -this.side;
     this.reset();
+  }
+
+  setPlayerIndex(playerIndex) {
+    const idx = playerIndex === 0 ? 0 : 1;
+    if (this.playerIndex !== idx) {
+      this.playerIndex = idx;
+      this.side = idx === 0 ? 1 : -1;
+      this.oppSide = -this.side;
+      this.reset();
+    }
   }
 
   setDifficulty(diff) {
@@ -191,7 +204,7 @@ export class BotPlayer {
             break;
           }
         }
-        if (sim.pos.z > COURT.halfLength + 3.5) {
+        if (sim.pos.z * this.oppSide > COURT.halfLength + 3.5) {
           outcome = { kind: 'long', pos: { ...sim.pos } };
           break;
         }
@@ -201,28 +214,28 @@ export class BotPlayer {
         if (
           outcome &&
           outcome.kind === 'bounce' &&
-          outcome.side === 1 &&
+          outcome.side === this.oppSide &&
           outcome.inBounds &&
           Math.abs(outcome.pos.x - targetX) < 0.75 &&
           Math.abs(outcome.pos.z - targetZ) < 1.35
         ) {
           break;
         }
-      } else if (outcome && outcome.kind === 'bounce' && outcome.side === 1 && !outcome.inBounds) {
+      } else if (outcome && outcome.kind === 'bounce' && outcome.side === this.oppSide && !outcome.inBounds) {
         break;
       }
 
-      if (!outcome || outcome.kind === 'net' || (outcome.kind === 'bounce' && outcome.side === -1)) {
+      if (!outcome || outcome.kind === 'net' || (outcome.kind === 'bounce' && outcome.side === this.side)) {
         vy += 0.72 * sScale;
         vz *= 1.04;
-      } else if (outcome.kind === 'long' || (outcome.kind === 'bounce' && outcome.pos.z > targetZ + 1.2)) {
-        const dzOver = outcome.pos.z - targetZ;
+      } else if (outcome.kind === 'long' || (outcome.kind === 'bounce' && outcome.pos.z * this.oppSide > targetZ * this.oppSide + 1.2)) {
+        const dzOver = outcome.pos.z * this.oppSide - targetZ * this.oppSide;
         vy -= clamp(dzOver * 0.14 * sScale, 0.25 * sScale, 0.85 * sScale);
         vz *= 0.91;
         vx += ((targetX - outcome.pos.x) / Math.max(0.5, flightTime)) * 0.65;
-      } else if (outcome.kind === 'bounce' && outcome.side === 1) {
+      } else if (outcome.kind === 'bounce' && outcome.side === this.oppSide) {
         const errX = targetX - outcome.pos.x;
-        const errZ = targetZ - outcome.pos.z;
+        const errZ = (targetZ - outcome.pos.z) * this.oppSide;
         vx += (errX / Math.max(0.5, flightTime)) * 0.72;
         if (errZ < -0.5) {
           vy -= 0.35 * sScale;
@@ -236,8 +249,7 @@ export class BotPlayer {
     }
 
     const horiz = Math.max(0.4, Math.hypot(vx, vz));
-    // For P2 (side = -1): yaw > 0 aims -X, yaw < 0 aims +X
-    const yaw = clamp(-Math.atan2(vx, Math.max(0.4, vz)), -COURT_LIMITS.maxYaw, COURT_LIMITS.maxYaw);
+    const yaw = clamp(Math.atan2(this.side * vx, Math.max(0.4, -this.side * vz)), -COURT_LIMITS.maxYaw, COURT_LIMITS.maxYaw);
     const pitch = clamp(Math.atan2(vy, horiz), COURT_LIMITS.minPitch, COURT_LIMITS.maxPitch);
 
     return {
@@ -255,7 +267,7 @@ export class BotPlayer {
   _pickBotIntercept(ball, alreadyBounced, noOutPractice = false) {
     const sScale = getBallSpeedScale();
     const maxReachY = COURT_LIMITS.fixedHeight + COURT_LIMITS.maxLtHeightLift;
-    const pred = predictTrajectory(ball, 3.8 / Math.max(0.25, sScale), -1, alreadyBounced);
+    const pred = predictTrajectory(ball, 3.8 / Math.max(0.25, sScale), this.side, alreadyBounced);
 
     let bestApex = null;
     let bestApexY = -1;
@@ -265,7 +277,7 @@ export class BotPlayer {
     const minY = noOutPractice ? 0.16 : 0.38;
     for (const smp of pred.samples) {
       if (!smp.postBounce) continue;
-      const zSide = -smp.pos.z;
+      const zSide = smp.pos.z * this.side;
       if (zSide >= 1.1 && zSide <= maxZSide && smp.pos.y >= minY && smp.pos.y <= maxReachY) {
         if (!firstPlayable) firstPlayable = smp;
         if (smp.vel.y <= 0.45 && smp.pos.y >= 0.62) {
@@ -285,7 +297,7 @@ export class BotPlayer {
     if (noOutPractice) {
       let bestVolley = null;
       for (const smp of pred.samples) {
-        const zSide = -smp.pos.z;
+        const zSide = smp.pos.z * this.side;
         if (zSide >= 1.1 && zSide <= maxZSide && smp.pos.y >= minY && smp.pos.y <= maxReachY) {
           bestVolley = smp;
           if (zSide >= 6.0 * COURT_SCALE) break;
@@ -294,7 +306,7 @@ export class BotPlayer {
       if (bestVolley) return { ...bestVolley, isVolley: true };
     }
 
-    return findBallIntercept(ball, -1, 3.5 / Math.max(0.25, sScale), alreadyBounced, maxReachY);
+    return findBallIntercept(ball, this.side, 3.5 / Math.max(0.25, sScale), alreadyBounced, maxReachY);
   }
 
   _buildRallyPlan(ball, opponentPaddle, cfg, alreadyBounced, noOutPractice = false) {
@@ -310,23 +322,23 @@ export class BotPlayer {
       : clamp(best.pos.x, -COURT.doublesHalfWidth + 0.25, COURT.doublesHalfWidth - 0.25);
     const by = clamp(best.pos.y, noOutPractice ? 0.20 : 0.48, COURT_LIMITS.fixedHeight + COURT_LIMITS.maxLtHeightLift);
     const bz = noOutPractice
-      ? clamp(best.pos.z, -(COURT.halfLength + 13.5), -1.2)
-      : clamp(best.pos.z, -(COURT.halfLength + 2.6), -1.2);
+      ? this.side * clamp(best.pos.z * this.side, 1.2, COURT.halfLength + 13.5)
+      : this.side * clamp(best.pos.z * this.side, 1.2, COURT.halfLength + 2.6);
 
-    // Choose randomized tactical target inside Player 1's singles court (or slightly out if willOut)
+    // Choose randomized tactical target inside opponent's singles court (or slightly out if willOut)
     const oppX = opponentPaddle ? opponentPaddle.x : 0;
-    const oppZ = opponentPaddle ? opponentPaddle.pos.z : COURT.halfLength;
+    const oppZ = opponentPaddle ? opponentPaddle.pos.z : this.oppSide * COURT.halfLength;
 
     let targetX;
-    let targetZ;
+    let targetZDist;
     if (willOut) {
       if (Math.random() < 0.5) {
         const sideSign = Math.random() < 0.5 ? -1 : 1;
         targetX = sideSign * (COURT.halfWidth + randRange(0.35, 1.15)); // slightly wide outside singles sideline
-        targetZ = randRange(5.5 * COURT_SCALE, 10.5 * COURT_SCALE);
+        targetZDist = randRange(5.5 * COURT_SCALE, 10.5 * COURT_SCALE);
       } else {
         targetX = randRange(-3.2 * COURT_SCALE, 3.2 * COURT_SCALE);
-        targetZ = COURT.halfLength + randRange(0.55, 1.8); // slightly long past baseline
+        targetZDist = COURT.halfLength + randRange(0.55, 1.8); // slightly long past baseline
       }
     } else {
       const goAwayFromOpp = Math.random() < (this.difficulty === 'pro' ? 0.72 : 0.62);
@@ -336,12 +348,13 @@ export class BotPlayer {
       } else {
         targetX = randRange(-cfg.maxTargetX, cfg.maxTargetX);
       }
-      if (oppZ < 6.5 * COURT_SCALE && Math.random() < cfg.lobChance * 2.2) {
-        targetZ = randRange(Math.max(8.5 * COURT_SCALE, cfg.maxTargetZ - 2.0 * COURT_SCALE), cfg.maxTargetZ);
+      if (oppZ * this.oppSide < 6.5 * COURT_SCALE && Math.random() < cfg.lobChance * 2.2) {
+        targetZDist = randRange(Math.max(8.5 * COURT_SCALE, cfg.maxTargetZ - 2.0 * COURT_SCALE), cfg.maxTargetZ);
       } else {
-        targetZ = randRange(cfg.minTargetZ, cfg.maxTargetZ);
+        targetZDist = randRange(cfg.minTargetZ, cfg.maxTargetZ);
       }
     }
+    const targetZ = this.oppSide * targetZDist;
 
     const isLob = !willOut && Math.random() < cfg.lobChance;
     const speedRatio = randRange(cfg.minSpeedRatio, cfg.maxSpeedRatio);
@@ -350,9 +363,9 @@ export class BotPlayer {
     let spinY = 0;
     const spinRoll = Math.random();
     if (isLob || spinRoll < 0.46) {
-      spinX = randRange(cfg.maxSpin * 0.35, cfg.maxSpin) * sScale; // topspin (+X spin dips ball downward)
+      spinX = randRange(cfg.maxSpin * 0.35, cfg.maxSpin) * sScale * -this.side; // topspin dips ball downward
     } else if (spinRoll < 0.78) {
-      spinX = -randRange(cfg.maxSpin * 0.25, cfg.maxSpin * 0.75) * sScale; // slice/backspin
+      spinX = -randRange(cfg.maxSpin * 0.25, cfg.maxSpin * 0.75) * sScale * -this.side; // slice/backspin
     }
     if (Math.random() < 0.55) {
       spinY = (Math.random() < 0.5 ? -1 : 1) * randRange(cfg.maxSpin * 0.2, cfg.maxSpin * 0.7) * sScale;
@@ -393,22 +406,23 @@ export class BotPlayer {
     const sScale = getBallSpeedScale();
     const willOut = Math.random() < cfg.outChance * 0.75; // occasional fault on lower difficulties, 0 on Pro
     const serveX = (Math.random() < 0.5 ? 1 : -1) * randRange(0.8 * COURT_SCALE, 2.2 * COURT_SCALE);
-    const serveZ = -COURT_LIMITS.serveZDist;
+    const serveZ = this.side * COURT_LIMITS.serveZDist;
     const oppX = opponentPaddle ? opponentPaddle.x : 0;
     const awaySign = oppX > 0.2 ? -1 : oppX < -0.2 ? 1 : (serveX > 0 ? -1 : 1);
 
     const targetX = willOut
       ? awaySign * (COURT.halfWidth + randRange(0.3, 0.9))
       : awaySign * randRange(0.75 * COURT_SCALE, Math.min(COURT.halfWidth - 0.6, cfg.maxTargetX));
-    const targetZ = willOut && Math.random() < 0.5
+    const targetZDist = willOut && Math.random() < 0.5
       ? COURT.serviceLineZ + randRange(0.4, 1.8) // serve past service line
       : randRange(2.1 * COURT_SCALE, COURT.serviceLineZ - 0.75); // legal singles service box
+    const targetZ = this.oppSide * targetZDist;
 
-    const spinX = randRange(cfg.maxSpin * 0.2, cfg.maxSpin * 0.65) * sScale;
+    const spinX = randRange(cfg.maxSpin * 0.2, cfg.maxSpin * 0.65) * sScale * -this.side;
     const spinY = awaySign * randRange(0, cfg.maxSpin * 0.45) * sScale;
 
     const shot = this._computeProjectileShot(
-      { x: serveX, y: COURT_LIMITS.fixedHeight + 0.08, z: serveZ + 0.30 },
+      { x: serveX, y: COURT_LIMITS.fixedHeight + 0.08, z: serveZ - this.side * 0.30 },
       targetX,
       targetZ,
       {
@@ -441,7 +455,7 @@ export class BotPlayer {
     const sScale = getBallSpeedScale();
 
     // 1. Handle Bot Serve
-    if (rallyPhase === 'waiting_serve' && serverIndex === 1) {
+    if (rallyPhase === 'waiting_serve' && serverIndex === this.playerIndex) {
       this.activePlan = null;
       if (!this.servePlan) {
         this.servePlan = this._buildServePlan(opponentPaddle, cfg);
@@ -463,7 +477,7 @@ export class BotPlayer {
       return {};
     }
 
-    if (rallyPhase === 'serve_toss' && serverIndex === 1) {
+    if (rallyPhase === 'serve_toss' && serverIndex === this.playerIndex) {
       if (!this.servePlan) {
         this.servePlan = this._buildServePlan(opponentPaddle, cfg);
       }
@@ -493,7 +507,8 @@ export class BotPlayer {
         // Impart exact projectile serve velocity + spin
         ball.vel = { ...plan.shot.vel };
         ball.spin = { ...plan.shot.spin };
-        ball.hitCooldown = [0, 0.28];
+        ball.hitCooldown = [0, 0];
+        ball.hitCooldown[this.playerIndex] = 0.28;
         this.servePlan = null;
 
         const speed = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
@@ -509,7 +524,7 @@ export class BotPlayer {
     this.servePlan = null;
 
     // 2. Rally & Serve-Return Trajectory Planning + Visual Racket Alignment
-    const ballComing = ball.active && ball.vel.z < -0.45 * sScale;
+    const ballComing = ball.active && ball.vel.z * this.side > 0.45 * sScale;
     const alreadyBounced = rallyPhase === 'rally_bounced' || rallyPhase === 'serve_bounced';
 
     if (ballComing && !this.wasBallComing) {
@@ -544,8 +559,8 @@ export class BotPlayer {
       this._movePaddle(paddle, moveSpd, dt);
 
       // Trigger visual swing punch just before ball reaches contact plane
-      const dz = ball.pos.z - plan.interceptPos.z;
-      const tToContact = dz / Math.max(0.5, -ball.vel.z);
+      const dz = (plan.interceptPos.z - ball.pos.z) * this.side;
+      const tToContact = dz / Math.max(0.5, ball.vel.z * this.side);
 
       if (!plan.swung && this.swingCooldown <= 0 && (tToContact <= 0.08 || dz <= 0.45)) {
         paddle.rtPushTarget = clamp(
@@ -562,9 +577,9 @@ export class BotPlayer {
         (alreadyBounced || (noOutPractice && plan.isVolley)) &&
         !plan.hitApplied &&
         !plan.willMiss &&
-        ball.pos.z < -0.5 &&
+        ball.pos.z * this.side > 0.5 &&
         this.swingCooldown <= 0 &&
-        ball.pos.z <= plan.interceptPos.z + 0.14;
+        ball.pos.z * this.side >= plan.interceptPos.z * this.side - 0.14;
 
       if (canLegallyStrike) {
         const dx = Math.abs(ball.pos.x - paddle.x);
@@ -584,7 +599,8 @@ export class BotPlayer {
           };
           ball.vel = { ...plan.shot.vel };
           ball.spin = { ...plan.shot.spin };
-          ball.hitCooldown = [0, 0.28];
+          ball.hitCooldown = [0, 0];
+          ball.hitCooldown[this.playerIndex] = 0.28;
           this.activePlan = null;
 
           const speed = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);

@@ -69,7 +69,10 @@ class TennisGame {
     this.renderer = new SceneRenderer(this.dom.canvas);
     this.input = new InputManager(this.dom.canvas);
     this.audio = new SoundEngine();
-    this.bot = new BotPlayer('medium');
+    this.bot = new BotPlayer('medium', 1);
+    this.playerBot = new BotPlayer('medium', 0);
+    this.autoPlayerBot = false;
+    this._capsLockPresses = [];
     this.net = new P2PNetwork({
       onStatus: (status) => this._updateNetStatus(status),
       onPing: (ms) => this._updatePing(ms),
@@ -273,6 +276,19 @@ class TennisGame {
 
     window.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if ((e.code === 'CapsLock' || e.key === 'CapsLock') && !e.repeat) {
+        const now = performance.now();
+        this._capsLockPresses = this._capsLockPresses.filter((t) => now - t <= 2500);
+        this._capsLockPresses.push(now);
+        if (this._capsLockPresses.length >= 5) {
+          this._capsLockPresses.length = 0;
+          this.autoPlayerBot = !this.autoPlayerBot;
+          this.playerBot.setDifficulty(this.bot.difficulty);
+          this.playerBot.reset();
+          this.showCallout(this.autoPlayerBot ? 'AUTO MODE ON' : 'AUTO MODE OFF', 1.4);
+        }
+        return;
+      }
       if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         toggleFullscreen();
@@ -299,6 +315,7 @@ class TennisGame {
         b.classList.toggle('active', b === btn);
       }
       this.bot.setDifficulty(btn.dataset.diff);
+      this.playerBot.setDifficulty(btn.dataset.diff);
       this._refreshScoreboard();
     });
 
@@ -1154,6 +1171,7 @@ class TennisGame {
     this.practiceReturnCount = 0;
     this.paddles = [createPaddleState(1), createPaddleState(-1)];
     this.bot.reset();
+    this.playerBot.reset();
     this.dom.matchOverlay.classList.add('hidden');
     this.dom.shotTelePill.classList.add('hidden');
     if (this.shotPractice) {
@@ -1634,6 +1652,45 @@ class TennisGame {
     }
   }
 
+  _applyBotShotAction(botAct, playerIndex) {
+    if (botAct.requestServeToss) {
+      this._launchServeToss();
+    }
+    if (botAct.shotHit) {
+      if (botAct.isServe && this.rallyPhase === 'serve_toss') {
+        this.rallyPhase = 'serve_in_flight';
+        this.serveTouchedNet = false;
+      } else {
+        this.rallyPhase = 'rally_in_flight';
+      }
+      this.lastHitter = playerIndex;
+      this.expectingSide = playerIndex === 0 ? -1 : 1;
+      this._landingPred = null;
+      this._landingPredTimer = 0;
+      this.audio.playPaddleHit(botAct.speed, botAct.spinMag);
+      this._updateShotTelemetry(this.ball.vel, this.ball.spin, playerIndex);
+
+      if (this.mode === 'online' && this.net.connected && playerIndex === this.localPlayerIndex) {
+        this.hitSeq += 1;
+        if (this.net.role === 'guest') {
+          this.unackedGuestHitSeq = this.hitSeq;
+          this.unackedHitAtMs = performance.now();
+        }
+        this.net.sendReliable({
+          type: 'hit',
+          hitSeq: this.hitSeq,
+          pos: { ...this.ball.pos },
+          vel: { ...this.ball.vel },
+          spin: { ...this.ball.spin },
+          rallyPhase: this.rallyPhase,
+          lastHitter: this.lastHitter,
+          expectingSide: this.expectingSide,
+          serveTouchedNet: this.serveTouchedNet,
+        });
+      }
+    }
+  }
+
   _loop(now) {
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
@@ -1671,12 +1728,26 @@ class TennisGame {
     };
 
     if (this.mode === 'bot') {
-      localInputRes = this.input.updatePlayerPaddle(this.paddles[0], dt, {
-        useMouseKb: true,
-        gamepadIndex: 0,
-        externalPads: pads,
-        ...assistOpts,
-      });
+      if (this.autoPlayerBot) {
+        this.playerBot.setPlayerIndex(0);
+        const pBotAct = this.playerBot.update(
+          this.paddles[0],
+          this.ball,
+          this.paddles[1],
+          this.rallyPhase,
+          this.match.serverIndex,
+          dt,
+          { noOutPractice: this.noOutPractice }
+        );
+        this._applyBotShotAction(pBotAct, 0);
+      } else {
+        localInputRes = this.input.updatePlayerPaddle(this.paddles[0], dt, {
+          useMouseKb: true,
+          gamepadIndex: 0,
+          externalPads: pads,
+          ...assistOpts,
+        });
+      }
       if (this.shotPractice) {
         advancePaddleKinematics(this.paddles[1], dt);
       } else {
@@ -1689,33 +1760,31 @@ class TennisGame {
           dt,
           { noOutPractice: this.noOutPractice }
         );
-        if (botAct.requestServeToss) {
-          this._launchServeToss();
-        }
-        if (botAct.shotHit) {
-          if (botAct.isServe && this.rallyPhase === 'serve_toss') {
-            this.rallyPhase = 'serve_in_flight';
-            this.serveTouchedNet = false;
-          } else {
-            this.rallyPhase = 'rally_in_flight';
-          }
-          this.lastHitter = 1;
-          this.expectingSide = 1;
-          this._landingPred = null;
-          this._landingPredTimer = 0;
-          this.audio.playPaddleHit(botAct.speed, botAct.spinMag);
-          this._updateShotTelemetry(this.ball.vel, this.ball.spin, 1);
-        }
+        this._applyBotShotAction(botAct, 1);
       }
     } else if (this.mode === 'online') {
       const li = this.localPlayerIndex;
       const ri = 1 - li;
-      localInputRes = this.input.updatePlayerPaddle(this.paddles[li], dt, {
-        useMouseKb: true,
-        gamepadIndex: 0,
-        externalPads: pads,
-        ...assistOpts,
-      });
+      if (this.autoPlayerBot) {
+        this.playerBot.setPlayerIndex(li);
+        const pBotAct = this.playerBot.update(
+          this.paddles[li],
+          this.ball,
+          this.paddles[ri],
+          this.rallyPhase,
+          this.match.serverIndex,
+          dt,
+          { noOutPractice: this.noOutPractice }
+        );
+        this._applyBotShotAction(pBotAct, li);
+      } else {
+        localInputRes = this.input.updatePlayerPaddle(this.paddles[li], dt, {
+          useMouseKb: true,
+          gamepadIndex: 0,
+          externalPads: pads,
+          ...assistOpts,
+        });
+      }
 
       if (this.remoteTargetPose) {
         const rp = this.paddles[ri];
@@ -1756,6 +1825,7 @@ class TennisGame {
     }
 
     const canLocalServe =
+      !this.autoPlayerBot &&
       this.rallyPhase === 'waiting_serve' &&
       !this.match.matchOver &&
       ((this.mode === 'bot' && this.match.serverIndex === 0) ||
@@ -1778,9 +1848,9 @@ class TennisGame {
       this.physicsAccum = Math.min(0.05, this.physicsAccum + dt);
       const skipPaddles =
         this.mode === 'bot'
-          ? [false, true]
+          ? [this.autoPlayerBot, true]
           : this.mode === 'online' && this.net.connected
-          ? [this.localPlayerIndex !== 0, this.localPlayerIndex !== 1]
+          ? [this.localPlayerIndex !== 0 || this.autoPlayerBot, this.localPlayerIndex !== 1 || this.autoPlayerBot]
           : null;
 
       while (this.physicsAccum >= PHYSICS_DT) {
