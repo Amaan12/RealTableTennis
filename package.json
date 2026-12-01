@@ -1,0 +1,16 @@
+{
+  "name": "real-tennis-relay",
+  "version": "1.0.0",
+  "description": "Zero-dependency local WebSocket room relay + Cloudflare Quick Tunnel launcher for Real Tennis 3D",
+  "type": "module",
+  "bin": {
+    "real-tennis-relay": "./relay.mjs"
+  },
+  "scripts": {
+    "start": "node ./relay.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "SEE LICENSE IN README.md"
+}

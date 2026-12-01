@@ -6,6 +6,9 @@ const STRATEGY_URLS = {
   torrent: 'https://esm.sh/@trystero-p2p/torrent@0.27.0',
 };
 
+export const WS_RELAY_CMD = 'npx --yes github:Amaan12/RealTableTennis';
+const OFFICIAL_PAGES_URL = 'https://amaan12.github.io/RealTableTennis/';
+
 export const NET_CFG = {
   APP_ID: 'amaan12-realtennis-v1',
   PROTOCOL: 1,
@@ -50,29 +53,73 @@ export function sanitizeRoomCode(raw) {
     .slice(0, 12);
 }
 
-export function getRoomFromUrl() {
+export function getLaunchParamsFromUrl() {
   try {
     const params = new URLSearchParams(window.location.search);
     const code = sanitizeRoomCode(params.get('room'));
-    return code.length >= 3 ? code : '';
+    const relay = params.get('relay') || (params.get('ws') ? 'ws' : '');
+    const ws = (params.get('ws') || '').trim();
+    const pub = (params.get('pub') || '').trim();
+    const role = (params.get('role') || '').trim().toLowerCase();
+    return {
+      room: code.length >= 3 ? code : '',
+      relay,
+      ws,
+      pub,
+      role: role === 'host' ? 'host' : role === 'guest' ? 'guest' : '',
+    };
   } catch {
-    return '';
+    return { room: '', relay: '', ws: '', pub: '', role: '' };
   }
 }
 
-export function buildInviteUrl(code) {
-  const url = new URL(window.location.href);
+export function getRoomFromUrl() {
+  return getLaunchParamsFromUrl().room;
+}
+
+export function buildInviteUrl(code, opts = {}) {
+  const { relay, wsUrl, pubUrl } = opts;
+  const shareWs = pubUrl || wsUrl;
+  const isLocalHost =
+    typeof window !== 'undefined' && /^(127\.0\.0\.1|localhost)$/i.test(window.location.hostname);
+  const url =
+    relay === 'ws' && shareWs && isLocalHost
+      ? new URL(OFFICIAL_PAGES_URL)
+      : new URL(window.location.href);
+
+  url.searchParams.delete('role');
+  url.searchParams.delete('pub');
   if (code) {
     url.searchParams.set('room', code);
   } else {
     url.searchParams.delete('room');
   }
+  if (relay === 'ws' && shareWs) {
+    url.searchParams.set('relay', 'ws');
+    url.searchParams.set('ws', shareWs);
+  } else if (!code) {
+    url.searchParams.delete('relay');
+    url.searchParams.delete('ws');
+  }
   return url.toString();
 }
 
-export function setRoomInUrl(code) {
+export function setRoomInUrl(code, opts = {}) {
   try {
-    window.history.replaceState({}, '', buildInviteUrl(code));
+    const url = new URL(window.location.href);
+    if (code) url.searchParams.set('room', code);
+    else {
+      url.searchParams.delete('room');
+      url.searchParams.delete('relay');
+      url.searchParams.delete('ws');
+      url.searchParams.delete('pub');
+      url.searchParams.delete('role');
+    }
+    if (opts.relay === 'ws' && opts.wsUrl) {
+      url.searchParams.set('relay', 'ws');
+      url.searchParams.set('ws', opts.wsUrl);
+    }
+    window.history.replaceState({}, '', url.toString());
   } catch {
     // Ignore history restrictions in sandboxed iframes
   }
@@ -181,6 +228,9 @@ function estimatePayloadBytes(obj) {
 }
 
 async function inspectPeerStats(peerInfo) {
+  if (peerInfo?.wsRelay) {
+    return { natType: 'Local WS', bytesSent: 0, bytesReceived: 0, statsRttMs: null };
+  }
   const pc = peerInfo?.connection || (typeof peerInfo?.getStats === 'function' ? peerInfo : null);
   const baseNat = peerInfo?.direct === false ? 'Relayed (Mesh)' : 'P2P';
   if (!pc || typeof pc.getStats !== 'function') {
@@ -238,6 +288,147 @@ async function inspectPeerStats(peerInfo) {
   }
 }
 
+/**
+ * Creates a Trystero-compatible room client backed by a self-hosted WebSocket relay (`relay.mjs` + Cloudflare tunnel).
+ */
+function createWsRoom(wsBaseUrl, roomName) {
+  let cleanBase = String(wsBaseUrl || '').trim();
+  if (/^https?:\/\//i.test(cleanBase)) {
+    cleanBase = cleanBase.replace(/^http/i, 'ws');
+  }
+  const url = new URL(cleanBase);
+  url.searchParams.set('room', roomName);
+
+  const ws = new WebSocket(url.toString());
+  const peers = new Set();
+  const actionHandlers = new Map();
+  const joinListeners = [];
+  const leaveListeners = [];
+  const errListeners = [];
+  const pingWaiters = new Map();
+  let selfPeerId = '';
+  let nextPingId = 1;
+  let closed = false;
+
+  let resolveSelf;
+  let rejectSelf;
+  const selfPromise = new Promise((res, rej) => {
+    resolveSelf = res;
+    rejectSelf = rej;
+  });
+
+  const connTimer = setTimeout(() => {
+    if (!selfPeerId && !closed) {
+      rejectSelf(new Error('WebSocket relay connection timed out'));
+      try { ws.close(); } catch {}
+    }
+  }, 8000);
+
+  ws.onerror = () => {
+    const err = new Error(`Could not connect to WS relay (${cleanBase})`);
+    if (!selfPeerId) rejectSelf(err);
+    for (const cb of errListeners) cb(err);
+  };
+
+  ws.onclose = () => {
+    clearTimeout(connTimer);
+    if (!selfPeerId && !closed) {
+      rejectSelf(new Error('WebSocket relay closed before handshake'));
+    }
+    closed = true;
+    for (const pid of peers) {
+      for (const cb of leaveListeners) cb({ peerId: pid });
+    }
+    peers.clear();
+  };
+
+  ws.onmessage = (e) => {
+    let msg;
+    try {
+      msg = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (!msg || !msg.t) return;
+    if (msg.t === 'self') {
+      clearTimeout(connTimer);
+      selfPeerId = msg.peerId;
+      for (const pid of msg.peers || []) {
+        peers.add(pid);
+        for (const cb of joinListeners) cb({ peerId: pid });
+      }
+      resolveSelf({ peerId: selfPeerId });
+    } else if (msg.t === 'peer_join' && msg.peerId) {
+      peers.add(msg.peerId);
+      for (const cb of joinListeners) cb({ peerId: msg.peerId });
+    } else if (msg.t === 'peer_leave' && msg.peerId) {
+      peers.delete(msg.peerId);
+      for (const cb of leaveListeners) cb({ peerId: msg.peerId });
+    } else if (msg.t === 'pong' && msg.id != null) {
+      const waiter = pingWaiters.get(msg.id);
+      if (waiter) {
+        clearTimeout(waiter.timer);
+        pingWaiters.delete(msg.id);
+        waiter.resolve(Math.max(1, Math.round(performance.now() - waiter.at)));
+      }
+    } else if (msg.t === 'msg' && msg.action) {
+      const list = actionHandlers.get(msg.action);
+      if (list) {
+        for (const cb of list) cb(msg.data, { peerId: msg.from });
+      }
+    }
+  };
+
+  return {
+    getSelf: () => selfPromise,
+    onError: (cb) => errListeners.push(cb),
+    onPeerJoin: (cb, opts) => {
+      joinListeners.push(cb);
+      if (opts?.replay) {
+        for (const pid of peers) cb({ peerId: pid });
+      }
+    },
+    onPeerLeave: (cb) => leaveListeners.push(cb),
+    getPeers: () => {
+      const map = {};
+      for (const pid of peers) map[pid] = { direct: false, wsRelay: true };
+      return map;
+    },
+    ping: () =>
+      new Promise((resolve, reject) => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          reject(new Error('Socket closed'));
+          return;
+        }
+        const id = nextPingId++;
+        const at = performance.now();
+        const timer = setTimeout(() => {
+          pingWaiters.delete(id);
+          reject(new Error('Ping timeout'));
+        }, 1800);
+        pingWaiters.set(id, { resolve, at, timer });
+        ws.send(JSON.stringify({ t: 'ping', id, at }));
+      }),
+    makeAction: (actionName) => {
+      const list = [];
+      actionHandlers.set(actionName, list);
+      return {
+        send: async (data, opts = {}) => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ t: 'msg', action: actionName, data, target: opts.target }));
+          }
+        },
+        onMessage: (cb) => list.push(cb),
+      };
+    },
+    leave: async () => {
+      closed = true;
+      clearTimeout(connTimer);
+      try { ws.close(); } catch {}
+    },
+  };
+}
+
 export class P2PNetwork {
   constructor(callbacks = {}) {
     this.onStatus = callbacks.onStatus || (() => {});
@@ -253,6 +444,8 @@ export class P2PNetwork {
 
     this.role = null; // 'host' | 'guest' | null
     this.strategy = 'nostr';
+    this.wsUrl = '';
+    this.pubWsUrl = '';
     this.roomCode = '';
     this.playerName = 'PLAYER';
     this.room = null;
@@ -351,35 +544,46 @@ export class P2PNetwork {
     });
   }
 
-  async _connect({ targetRole, code, name, strategy }) {
+  async _connect({ targetRole, code, name, strategy, wsUrl = '', pubWsUrl = '' }) {
     await this.disconnect();
     const myEpoch = ++this._connectEpoch;
 
     this.role = targetRole;
-    this.strategy = STRATEGY_URLS[strategy] ? strategy : 'nostr';
+    this.strategy = strategy === 'ws' ? 'ws' : STRATEGY_URLS[strategy] ? strategy : 'nostr';
+    this.wsUrl = wsUrl.trim();
+    this.pubWsUrl = pubWsUrl.trim();
     this.roomCode = sanitizeRoomCode(code) || generateRoomCode();
     this.playerName = String(name || 'PLAYER').trim().slice(0, 10) || 'PLAYER';
+
+    if (this.strategy === 'ws' && !this.wsUrl) {
+      this._emitStatus('error', 'Paste WS URL or run relay CLI first');
+      return { ok: false, error: 'Missing Local WS relay URL' };
+    }
 
     this._emitStatus('signaling', `Connecting ${this.strategy.toUpperCase()}...`);
 
     try {
-      const [mod, iceServers] = await Promise.all([
-        import(STRATEGY_URLS[this.strategy]),
-        getActiveIceServers(),
-      ]);
-      if (myEpoch !== this._connectEpoch) return { ok: false, error: 'Cancelled' };
-
-      const { joinRoom } = mod;
-      const joinedRoom = joinRoom(
-        {
-          appId: NET_CFG.APP_ID,
-          rtcConfig: {
-            iceServers,
-            iceCandidatePoolSize: 4,
+      const roomName = `realtennis-v${NET_CFG.PROTOCOL}-${this.roomCode}`;
+      let joinedRoom;
+      if (this.strategy === 'ws') {
+        joinedRoom = createWsRoom(this.wsUrl, roomName);
+      } else {
+        const [mod, iceServers] = await Promise.all([
+          import(STRATEGY_URLS[this.strategy]),
+          getActiveIceServers(),
+        ]);
+        if (myEpoch !== this._connectEpoch) return { ok: false, error: 'Cancelled' };
+        joinedRoom = mod.joinRoom(
+          {
+            appId: NET_CFG.APP_ID,
+            rtcConfig: {
+              iceServers,
+              iceCandidatePoolSize: 4,
+            },
           },
-        },
-        `realtennis-v${NET_CFG.PROTOCOL}-${this.roomCode}`
-      );
+          roomName
+        );
+      }
       this.room = joinedRoom;
       if (typeof joinedRoom.getSelf === 'function') {
         await joinedRoom.getSelf();
@@ -399,7 +603,7 @@ export class P2PNetwork {
         hb: joinedRoom.makeAction('hb'),
       };
 
-      setRoomInUrl(this.roomCode);
+      setRoomInUrl(this.roomCode, { relay: this.strategy, wsUrl: this.wsUrl });
 
       this._rateTimer = setInterval(() => {
         this.txRate = this._txCountWindow;
@@ -691,18 +895,18 @@ export class P2PNetwork {
     }
   }
 
-  async hostRoom({ name, strategy = 'nostr' } = {}) {
-    const res = await this._connect({ targetRole: 'host', name, strategy });
+  async hostRoom({ name, strategy = 'nostr', wsUrl = '', pubWsUrl = '', code = '' } = {}) {
+    const res = await this._connect({ targetRole: 'host', code, name, strategy, wsUrl, pubWsUrl });
     return res.ok ? res.roomCode : null;
   }
 
-  async joinRoom(code, { name, strategy = 'nostr' } = {}) {
+  async joinRoom(code, { name, strategy = 'nostr', wsUrl = '', pubWsUrl = '' } = {}) {
     const clean = sanitizeRoomCode(code);
     if (clean.length < 3) {
       this._emitStatus('error', 'Enter room code');
       return false;
     }
-    const res = await this._connect({ targetRole: 'guest', code: clean, name, strategy });
+    const res = await this._connect({ targetRole: 'guest', code: clean, name, strategy, wsUrl, pubWsUrl });
     return res.ok;
   }
 

@@ -15,12 +15,12 @@ Zero-build 3D Tennis web game powered by **Three.js**, custom **240 Hz swept-col
   - **Closed-Loop Ballistics:** Combines realistic air drag, court friction, and Magnus spin with calibrated projectile targeting so aimed swings land reliably on the court aim ring.
   - **Hold-to-Release Serve Toss:** Holding `RB` / `Space` / `Right Click` up to `2.0 s` charges toss height and launches cleanly on release.
 - **Practice & Assist Controls:** `Serve Practice`, `Infinite Shot Practice` (live cross-court feeds with randomized spin), `No Out (Opponent Side)`, toggleable **Bounce Indicator**, and tunable **Auto-Height Limits**.
-- **Serverless WebRTC P2P Multiplayer (`Online P2P`):**
-  - Powered by [Trystero](https://github.com/dmotz/trystero) over WebRTC DataChannels (**Nostr** default + **MQTT** & **Torrent** signaling fallbacks).
-  - 5-character room codes, **Callsign**, one-click `?room=CODE` invite URL sharing, and auto-join on link open.
+- **Serverless & Self-Hosted Multiplayer (`Online P2P`):**
+  - Powered by [Trystero](https://github.com/dmotz/trystero) over WebRTC DataChannels (**Nostr** default, **MQTT**, **Torrent**) **plus a 4th `Local WS` relay** (zero-dependency Node WebSocket relay + free Cloudflare Quick Tunnel).
+  - 5-character room codes, **Callsign**, one-click `?room=CODE` / `?ws=...` invite URL sharing, and auto-join on link open.
   - **Client-Side Ball Prediction & Host Reconciliation:** Both Host and Guest simulate `240 Hz` local ball collisions with `0 ms` stroke response while syncing `25 Hz` Host state snapshots (`half-RTT` forward extrapolation + smooth drift blending).
   - **Live Host → Guest Settings Sync:** Host updates to match format, stadium surface, lighting, practice toggles, bounce indicator, physics sliders, and clearance limits update live on the Guest client.
-  - **NAT & ICE/TURN Diagnostics:** Live RTT ping (`ms`), packet rate (`pps`), ICE candidate type (`Direct LAN` / `STUN NAT` / `TURN Relay` / `Blocked`), plus a browser-local **ICE** drawer for custom `iceServers` JSON or HTTP TURN credential API URLs.
+  - **NAT, Player Ping & Bandwidth Telemetry:** Live per-player ping (`ms`), packet rate (`pps`), wire bandwidth (`KB/s`), cumulative `MB`, ICE candidate type (`Direct LAN` / `STUN NAT` / `TURN Relay` / `Local WS`), plus a browser-local **ICE** drawer for custom `iceServers` JSON or TURN URLs.
 
 ---
 
@@ -52,8 +52,26 @@ Zero-build 3D Tennis web game powered by **Three.js**, custom **240 Hz swept-col
 │   ├── net.js          # Trystero WebRTC P2P wrapper, STUN/TURN ICE config & NAT stats
 │   └── game.js         # Match loop, ITF rules, CSP reconciliation & Host settings sync
 ├── .gitignore
+├── package.json        # NPX launcher entry (`npx --yes github:Amaan12/RealTableTennis`)
+├── relay.mjs           # Zero-dependency WebSocket room relay + Cloudflare Quick Tunnel
 └── README.md
 ```
+
+---
+
+## Unlimited Wi-Fi Host Relay (`Local WS` — No Card, No Limits)
+
+If your routers block WebRTC STUN and you don't want to use a TURN quota, select **`Local WS`** (the 4th relay in **Online P2P**), click **`Copy Command`**, and run this one command in any terminal (requires Node.js 18+):
+
+```bash
+npx --yes github:Amaan12/RealTableTennis
+```
+
+*(If running from an already cloned folder, `node relay.mjs` also works.)*
+
+The command starts a local WebSocket relay on your PC, launches a free encrypted **Cloudflare Quick Tunnel** (`wss://...trycloudflare.com` — no account or card needed), and prints two links:
+1. **Your Host Link** — click to auto-host.
+2. **Friend Invite Link** — send to your friend (`https://amaan12.github.io/RealTableTennis/?relay=ws&ws=wss://...&room=...`). They just click it in any browser with zero setup.
 
 ---
 

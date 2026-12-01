@@ -59,11 +59,20 @@
           </div>
           <div class="net-id-row">
             <input id="callsignInput" type="text" maxlength="10" placeholder="Callsign" autocomplete="off" spellcheck="false" />
-            <select id="relaySelect" title="Signaling Relay">
+            <select id="relaySelect" title="Signaling / Relay">
               <option value="nostr" selected>Nostr</option>
               <option value="mqtt">MQTT</option>
               <option value="torrent">Torrent</option>
+              <option value="ws">Local WS</option>
             </select>
+          </div>
+          <div id="wsRelayBox" class="ws-relay-box hidden">
+            <div class="room-meta-row">
+              <span class="hint-text">Run on Host PC:</span>
+              <button id="copyWsCmdBtn" class="mini-btn" title="Copy terminal command">Copy Command</button>
+            </div>
+            <code id="wsCmdText" class="ws-cmd-code">npx --yes github:Amaan12/RealTableTennis</code>
+            <input id="wsUrlInput" type="text" placeholder="wss://...trycloudflare.com or ws://127.0.0.1:8787" autocomplete="off" spellcheck="false" />
           </div>
           <div id="lobbyControls" class="p2p-actions">
             <button id="hostRoomBtn" class="primary-btn">Host Room</button>

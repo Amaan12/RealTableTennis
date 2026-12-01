@@ -32,8 +32,9 @@ import { BotPlayer } from './bot.js';
 import {
   P2PNetwork,
   NET_CFG,
+  WS_RELAY_CMD,
   buildInviteUrl,
-  getRoomFromUrl,
+  getLaunchParamsFromUrl,
   getSavedIceJson,
   saveIceJson,
   sanitizeRoomCode,
@@ -152,6 +153,10 @@ class TennisGame {
       onlinePanel: id('onlinePanel'),
       callsignInput: id('callsignInput'),
       relaySelect: id('relaySelect'),
+      wsRelayBox: id('wsRelayBox'),
+      copyWsCmdBtn: id('copyWsCmdBtn'),
+      wsCmdText: id('wsCmdText'),
+      wsUrlInput: id('wsUrlInput'),
       iceBtn: id('iceBtn'),
       iceDrawer: id('iceDrawer'),
       iceTextarea: id('iceTextarea'),
@@ -492,14 +497,38 @@ class TennisGame {
         : res.error;
     });
 
+    const syncRelayUi = () => {
+      const isWs = this.dom.relaySelect.value === 'ws';
+      this.dom.wsRelayBox.classList.toggle('hidden', !isWs);
+    };
+    this.dom.wsCmdText.textContent = WS_RELAY_CMD;
+    this.dom.relaySelect.addEventListener('change', syncRelayUi);
+    syncRelayUi();
+
+    this.dom.copyWsCmdBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(WS_RELAY_CMD);
+        this.dom.copyWsCmdBtn.textContent = 'Copied!';
+        setTimeout(() => { this.dom.copyWsCmdBtn.textContent = 'Copy Command'; }, 1600);
+      } catch {
+        this.showCallout(WS_RELAY_CMD, 2.0);
+      }
+    });
+
     const getCallsign = () =>
       (this.dom.callsignInput.value || 'PLAYER').trim().toUpperCase().slice(0, 10) || 'PLAYER';
 
-    const startHost = async () => {
+    let pendingPubWsUrl = '';
+
+    const startHost = async (presetCode = '', pubWs = '') => {
       this._hideNetBanner();
+      if (pubWs) pendingPubWsUrl = pubWs;
       const code = await this.net.hostRoom({
+        code: presetCode,
         name: getCallsign(),
         strategy: this.dom.relaySelect.value,
+        wsUrl: this.dom.wsUrlInput.value,
+        pubWsUrl: pendingPubWsUrl,
       });
       if (code) {
         this.localPlayerIndex = 0;
@@ -522,6 +551,7 @@ class TennisGame {
       const ok = await this.net.joinRoom(clean, {
         name: getCallsign(),
         strategy: this.dom.relaySelect.value,
+        wsUrl: this.dom.wsUrlInput.value,
       });
       if (ok) {
         this.localPlayerIndex = 1;
@@ -533,7 +563,7 @@ class TennisGame {
       }
     };
 
-    this.dom.hostRoomBtn.addEventListener('click', startHost);
+    this.dom.hostRoomBtn.addEventListener('click', () => startHost());
     this.dom.joinRoomBtn.addEventListener('click', () => startJoin(this.dom.roomCodeInput.value));
     this.dom.roomCodeInput.addEventListener('input', () => {
       this.dom.roomCodeInput.value = sanitizeRoomCode(this.dom.roomCodeInput.value);
@@ -547,7 +577,11 @@ class TennisGame {
 
     this.dom.copyCodeBtn.addEventListener('click', async () => {
       if (!this.net.roomCode) return;
-      const url = buildInviteUrl(this.net.roomCode);
+      const url = buildInviteUrl(this.net.roomCode, {
+        relay: this.net.strategy,
+        wsUrl: this.net.wsUrl,
+        pubUrl: this.net.pubWsUrl,
+      });
       try {
         await navigator.clipboard.writeText(url);
         this.showCallout(`COPIED URL (${this.net.roomCode})`, 1.1);
@@ -576,13 +610,24 @@ class TennisGame {
       this._hideNetBanner();
       this.setMode('bot');
     });
-    this.dom.netBannerHostBtn.addEventListener('click', startHost);
+    this.dom.netBannerHostBtn.addEventListener('click', () => startHost());
 
-    const inviteCode = getRoomFromUrl();
-    if (inviteCode) {
+    const launch = getLaunchParamsFromUrl();
+    if (launch.relay) {
+      this.dom.relaySelect.value = launch.relay;
+      syncRelayUi();
+    }
+    if (launch.ws) {
+      this.dom.wsUrlInput.value = launch.ws;
+    }
+    if (launch.room) {
       this.setMode('online');
-      this.dom.roomCodeInput.value = inviteCode;
-      startJoin(inviteCode);
+      this.dom.roomCodeInput.value = launch.room;
+      if (launch.role === 'host') {
+        startHost(launch.room, launch.pub);
+      } else {
+        startJoin(launch.room);
+      }
     }
   }
 

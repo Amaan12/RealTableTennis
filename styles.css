@@ -777,6 +777,40 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+.ws-relay-box {
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ws-cmd-code {
+  display: block;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--accent);
+  user-select: all;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+#wsUrlInput {
+  width: 100%;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 .match-card {
   background: #0f172a;
   border: 1px solid rgba(56, 189, 248, 0.3);
