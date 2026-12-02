@@ -168,30 +168,30 @@
             <div class="slider-row">
               <div class="slider-label">
                 <span>Cam Height</span>
-                <span id="camHeightVal" class="mono">3.45 m</span>
+                <span id="camHeightVal" class="mono">5.50 m</span>
               </div>
-              <input id="camHeightSlider" type="range" min="0.50" max="8.00" step="0.05" value="3.45" />
+              <input id="camHeightSlider" type="range" min="0.50" max="8.00" step="0.05" value="5.50" />
             </div>
             <div class="slider-row">
               <div class="slider-label">
                 <span>Cam Forward Dist</span>
-                <span id="camForwardVal" class="mono">-5.8 m</span>
+                <span id="camForwardVal" class="mono">-6.0 m</span>
               </div>
-              <input id="camForwardSlider" type="range" min="-12.0" max="4.0" step="0.1" value="-5.8" />
+              <input id="camForwardSlider" type="range" min="-12.0" max="4.0" step="0.1" value="-6.0" />
             </div>
             <div class="slider-row">
               <div class="slider-label">
                 <span>Cam Pitch</span>
-                <span id="camPitchVal" class="mono">-10°</span>
+                <span id="camPitchVal" class="mono">-25°</span>
               </div>
-              <input id="camPitchSlider" type="range" min="-45" max="15" step="1" value="-10" />
+              <input id="camPitchSlider" type="range" min="-45" max="15" step="1" value="-25" />
             </div>
             <div class="slider-row">
               <div class="slider-label">
                 <span>Cam FOV</span>
-                <span id="camFovVal" class="mono">48°</span>
+                <span id="camFovVal" class="mono">50°</span>
               </div>
-              <input id="camFovSlider" type="range" min="35" max="110" step="1" value="48" />
+              <input id="camFovSlider" type="range" min="35" max="110" step="1" value="50" />
             </div>
           </div>
           <label class="toggle-row" for="servePracticeToggle">
@@ -303,14 +303,21 @@
           <div class="slider-row">
             <div class="slider-label">
               <span>Auto-Height Limits</span>
-              <span id="autoHeightRangeVal" class="mono">0.14 – 2.60 m</span>
+              <span id="autoHeightRangeVal" class="mono">0.14 – 3.75 m</span>
             </div>
             <div class="dual-range" id="autoHeightDualRange">
               <div class="dual-range-track"></div>
               <div class="dual-range-fill" id="autoHeightFill"></div>
-              <input id="minAutoHeightSlider" type="range" min="0.05" max="2.60" step="0.01" value="0.14" aria-label="Minimum auto height" />
-              <input id="maxAutoHeightSlider" type="range" min="0.05" max="2.60" step="0.01" value="2.60" aria-label="Maximum auto height" />
+              <input id="minAutoHeightSlider" type="range" min="0.05" max="4.00" step="0.01" value="0.14" aria-label="Minimum auto height" />
+              <input id="maxAutoHeightSlider" type="range" min="0.05" max="4.00" step="0.01" value="3.75" aria-label="Maximum auto height" />
             </div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Auto-Height Lerp</span>
+              <span id="autoHeightLerpVal" class="mono">16 /s</span>
+            </div>
+            <input id="autoHeightLerpSlider" type="range" min="4" max="50" step="1" value="16" />
           </div>
           <div class="slider-row">
             <div class="slider-label">

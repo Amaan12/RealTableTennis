@@ -244,7 +244,8 @@ export class InputManager {
     this.maxPitchAngle = (32 * Math.PI) / 180;
     this.maxYawAngle = (15 * Math.PI) / 180;
     this.minAutoHeight = COURT_LIMITS.minHeight;
-    this.maxAutoHeight = 2.60;
+    this.maxAutoHeight = 3.75;
+    this.autoHeightLerpSpeed = 16;
 
     this.keys = new Set();
     this.mouseNormX = 0.5;
@@ -390,7 +391,8 @@ export class InputManager {
     const defaultH = COURT_LIMITS.fixedHeight;
     const isServePhase = rallyPhase === 'waiting_serve' || rallyPhase === 'serve_toss';
     const desiredHeight = !isServePhase && ball && ball.active ? clamp(ball.pos.y, minH, maxH) : defaultH;
-    const heightAlpha = 1 - Math.exp(-16 * dt);
+    const lerpRate = Math.max(1, this.autoHeightLerpSpeed ?? 16);
+    const heightAlpha = 1 - Math.exp(-lerpRate * dt);
     paddle.height = (paddle.height ?? defaultH) + (desiredHeight - (paddle.height ?? defaultH)) * heightAlpha;
 
     const aimAlpha = 1 - Math.exp(-15 * dt);

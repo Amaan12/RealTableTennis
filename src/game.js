@@ -90,7 +90,7 @@ class TennisGame {
 
     this.mode = 'bot'; // 'bot' | 'online'
     this.cameraPreset = 'auto';
-    this.customCamera = { height: 3.45, forward: -5.8, pitch: -10, fov: 48 };
+    this.customCamera = { height: 5.50, forward: -6.0, pitch: -25, fov: 50 };
     this.gamesToWin = 6;
     this.infiniteMatch = false;
     this.servePractice = false;
@@ -237,6 +237,8 @@ class TennisGame {
       maxAutoHeightSlider: id('maxAutoHeightSlider'),
       autoHeightRangeVal: id('autoHeightRangeVal'),
       autoHeightFill: id('autoHeightFill'),
+      autoHeightLerpSlider: id('autoHeightLerpSlider'),
+      autoHeightLerpVal: id('autoHeightLerpVal'),
       minLtClearanceSlider: id('minLtClearanceSlider'),
       maxLtClearanceSlider: id('maxLtClearanceSlider'),
       ltClearanceRangeVal: id('ltClearanceRangeVal'),
@@ -463,6 +465,7 @@ class TennisGame {
     bindSlider(this.dom.rtReachSlider, this.dom.rtReachVal, (v) => { this.input.rtPushDistance = v; }, (v) => `${v.toFixed(2)} m`);
     bindSlider(this.dom.maxPitchSlider, this.dom.maxPitchVal, (d) => { this.input.maxPitchAngle = (d * Math.PI) / 180; }, (d) => `${d}°`);
     bindSlider(this.dom.maxYawSlider, this.dom.maxYawVal, (d) => { this.input.maxYawAngle = (d * Math.PI) / 180; }, (d) => `${d}°`);
+    bindSlider(this.dom.autoHeightLerpSlider, this.dom.autoHeightLerpVal, (v) => { this.input.autoHeightLerpSpeed = v; }, (v) => `${Math.round(v)} /s`);
 
     const bindDualRange = ({ minSlider, maxSlider, fillEl, valEl, minGap, onChange }) => {
       const sync = (movedMin, broadcast = false) => {
@@ -729,6 +732,7 @@ class TennisGame {
       this.dom.maxPitchSlider?.closest('.slider-row'),
       this.dom.maxYawSlider?.closest('.slider-row'),
       this.dom.minAutoHeightSlider?.closest('.slider-row'),
+      this.dom.autoHeightLerpSlider?.closest('.slider-row'),
       this.dom.minLtClearanceSlider?.closest('.slider-row'),
       this.dom.ballSizeSlider?.closest('.slider-row'),
     ];

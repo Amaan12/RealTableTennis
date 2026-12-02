@@ -821,9 +821,9 @@ export class SceneRenderer {
       const s = localSide;
       const px = focusPaddle ? focusPaddle.pos.x : 0;
       const pz = focusPaddle ? focusPaddle.pos.z : s * 12.4 * COURT_SCALE;
-      const camY = customCam?.height ?? 3.45;
-      const fwd = customCam?.forward ?? -5.8;
-      const pitchDeg = customCam?.pitch ?? -10;
+      const camY = customCam?.height ?? 5.50;
+      const fwd = customCam?.forward ?? -6.0;
+      const pitchDeg = customCam?.pitch ?? -25;
       const pitchRad = (pitchDeg * Math.PI) / 180;
 
       const camX = px * 0.84;
@@ -855,7 +855,7 @@ export class SceneRenderer {
       this.desiredLookAt.set(0, 0.8, 0);
     }
 
-    const targetFov = view === 'custom' ? (customCam?.fov ?? 48) : 48;
+    const targetFov = view === 'custom' ? (customCam?.fov ?? 50) : 48;
     if (this.camera.fov !== targetFov) {
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
