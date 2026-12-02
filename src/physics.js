@@ -48,11 +48,11 @@ export const PADDLE = {
   restitution: 0.72,
   rubberFriction: 0.85,
   minPopSpeed: 3.6,
-  maxBallSpeed: 20.0,
+  maxBallSpeed: 30.0,
   forceMultiplier: 1.0,
   serveForceMultiplier: 1.5,
   ltMinClearance: 0.20, // meters above NET.topY at LT = 1 (fast net-skimming drive)
-  ltMaxClearance: 0.95, // meters above NET.topY at LT = 0 (default slightly above net)
+  ltMaxClearance: 2.30, // meters above NET.topY at LT = 0 (high arc)
 };
 
 export function setLtClearanceRange(minVal, maxVal) {

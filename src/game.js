@@ -97,7 +97,7 @@ class TennisGame {
     this.noOutPractice = false;
     this.autoPitch = true;
     this.autoDepth = false;
-    this.showBounceIndicator = true;
+    this.showBounceIndicator = false;
     this.practiceReturnCount = 0;
     this.localPlayerIndex = 0;
     this.remoteName = 'OPP';

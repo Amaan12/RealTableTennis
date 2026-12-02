@@ -244,7 +244,7 @@ export class InputManager {
     this.maxPitchAngle = (32 * Math.PI) / 180;
     this.maxYawAngle = (15 * Math.PI) / 180;
     this.minAutoHeight = COURT_LIMITS.minHeight;
-    this.maxAutoHeight = COURT_LIMITS.fixedHeight + COURT_LIMITS.maxLtHeightLift;
+    this.maxAutoHeight = 2.60;
 
     this.keys = new Set();
     this.mouseNormX = 0.5;
