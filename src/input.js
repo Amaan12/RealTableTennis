@@ -266,6 +266,10 @@ export class InputManager {
   _bindEvents() {
     window.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+        this.mouseActive = false;
+      }
       this.keys.add(e.code);
     });
 
@@ -493,8 +497,14 @@ export class InputManager {
         const targetDepth = clamp((0.5 - this.mouseNormY) * 2.0, -1, 1);
         paddle.yaw += (targetYaw - paddle.yaw) * aimAlpha;
         paddle.depthControl += (targetDepth - paddle.depthControl) * aimAlpha;
-      } else {
-        paddle.depthControl += (0 - paddle.depthControl) * aimAlpha;
+      }
+
+      const arrowX = (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0);
+      const arrowY = (this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('ArrowDown') ? 1 : 0);
+      if (arrowX !== 0 || arrowY !== 0) {
+        this.mouseActive = false;
+        paddle.yaw = clamp(paddle.yaw + arrowX * 1.8 * sens * dt, -maxYaw, maxYaw);
+        paddle.depthControl = clamp((paddle.depthControl || 0) + arrowY * 2.2 * dt, -1, 1);
       }
 
       const kbYaw = (this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0);
@@ -505,11 +515,12 @@ export class InputManager {
       const kbPower = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) ? 1.0 : 0.0;
       paddle.powerLevel = (paddle.powerLevel ?? 0) + (kbPower - (paddle.powerLevel ?? 0)) * powerAlpha;
       paddle.spinControl = paddle.powerLevel > 0.35 ? ((paddle.powerLevel - 0.35) / 0.65) * 0.45 : 0;
-      if (this.lmbDown && !paddle.prevRtTrigger) {
+      const kbHit = this.lmbDown || this.keys.has('Enter') || this.keys.has('NumpadEnter');
+      if (kbHit && !paddle.prevRtTrigger) {
         paddle.swingCommitTimer = 0.22;
       }
-      paddle.prevRtTrigger = this.lmbDown;
-      paddle.rtPushTarget = this.lmbDown ? 1.0 : 0;
+      paddle.prevRtTrigger = kbHit;
+      paddle.rtPushTarget = kbHit ? 1.0 : 0;
       this.mouseDx = 0;
       this.mouseDy = 0;
     }
