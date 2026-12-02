@@ -631,16 +631,24 @@ function collideBallWithPaddle(ball, prevPos, paddle, paddleIndex, events, isSer
         ? Math.max(0, Math.min(1, paddle.powerLevel))
         : 0.5;
     // LS / WASD momentum at impact shapes spin on top of LT arc/speed & RS target:
-    // Forward = Topspin, Backward = Slice, Left/Right = Sidespin, Still = Flat
+    // 4-quadrant winner (Up = Topspin, Down = Slice, Left/Right = Sidespin), peaking at 0.333 stick deflection
     const lsX = Math.max(-1, Math.min(1, paddle.lsMove?.x || 0));
     const lsFwd = Math.max(-1, Math.min(1, -(paddle.lsMove?.z || 0)));
-    const lsFwdAct = Math.abs(lsFwd) > 0.18 ? ((Math.abs(lsFwd) - 0.18) / 0.82) * Math.sign(lsFwd) : 0;
-    const lsXAct = Math.abs(lsX) > 0.25 ? ((Math.abs(lsX) - 0.25) / 0.75) * Math.sign(lsX) : 0;
+    const lsMag = Math.hypot(lsX, lsFwd);
+    const spinStrength = lsMag > 0.06 ? Math.min(1, (lsMag - 0.06) / (0.333 - 0.06)) : 0;
 
-    const ltTopspin = powerLevel > 0.35 && lsFwdAct >= 0 ? ((powerLevel - 0.35) / 0.65) * 65 : 0;
-    const lsTopOrSlice = lsFwdAct >= 0 ? lsFwdAct * 155 : lsFwdAct * 165;
-    const netTopspin = lsFwdAct < 0 ? lsTopOrSlice : ltTopspin + lsTopOrSlice;
-    const lsSidespin = paddle.side * lsXAct * 155;
+    const ltTopspin = powerLevel > 0.35 ? ((powerLevel - 0.35) / 0.65) * 65 : 0;
+    let netTopspin = ltTopspin;
+    let lsSidespin = 0;
+
+    if (spinStrength > 0) {
+      if (Math.abs(lsFwd) >= Math.abs(lsX)) {
+        netTopspin = lsFwd >= 0 ? ltTopspin + spinStrength * 155 : -spinStrength * 165;
+      } else {
+        netTopspin = ltTopspin * 0.35;
+        lsSidespin = paddle.side * Math.sign(lsX) * spinStrength * 165;
+      }
+    }
 
     const spinKeep = 0.25 + 0.35 * powerLevel;
     ball.spin.x = ball.spin.x * spinKeep + -paddle.side * netTopspin;
