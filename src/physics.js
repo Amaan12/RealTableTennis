@@ -58,8 +58,8 @@ export const PADDLE = {
 export function setLtClearanceRange(minVal, maxVal) {
   const rawLo = Number(minVal);
   const rawHi = Number(maxVal);
-  const lo = Number.isFinite(rawLo) ? Math.max(0.04, Math.min(8.0, rawLo)) : PADDLE.ltMinClearance;
-  const hi = Number.isFinite(rawHi) ? Math.max(lo + 0.04, Math.min(8.5, rawHi)) : Math.max(lo + 0.04, PADDLE.ltMaxClearance);
+  const lo = Number.isFinite(rawLo) ? Math.max(0.04, Math.min(2.46, rawLo)) : PADDLE.ltMinClearance;
+  const hi = Number.isFinite(rawHi) ? Math.max(lo + 0.04, Math.min(2.50, rawHi)) : Math.max(lo + 0.04, PADDLE.ltMaxClearance);
   PADDLE.ltMinClearance = lo;
   PADDLE.ltMaxClearance = hi;
 }

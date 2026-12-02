@@ -12,6 +12,7 @@ import {
   PADDLE,
   PHYSICS_DT,
   stepBallSubstep,
+  solveProjectileToTarget,
   findBallIntercept,
   predictTrajectory,
   getEffectiveGravity,
@@ -143,8 +144,6 @@ export class BotPlayer {
     const sz = startPos.z;
     const ty = BALL.radius;
 
-    const gEff = getEffectiveGravity();
-    const sScale = getBallSpeedScale();
     const maxSpd = PADDLE.maxBallSpeed;
 
     if (maxSpd <= 0.05) {
@@ -156,105 +155,28 @@ export class BotPlayer {
       };
     }
 
-    const distXZ = Math.hypot(targetX - sx, targetZ - sz);
-    const baseHoriz = Math.max(3.5, maxSpd * clamp(isLob ? speedRatio * 0.78 : speedRatio, 0.45, 0.96));
-    let flightTime = distXZ / baseHoriz;
-    if (isLob) flightTime *= 1.38;
+    const powerLevel = isLob
+      ? randRange(0.0, 0.25)
+      : clamp((speedRatio - 0.5) / 0.5, 0.15, 0.95);
+    const spin = { x: spinX, y: spinY, z: 0 };
+    const vel = solveProjectileToTarget(
+      startPos,
+      targetX,
+      targetZ,
+      spin,
+      powerLevel,
+      this.side,
+      maxSpd,
+      maxSpd * clamp(speedRatio, 0.45, 0.98)
+    );
 
-    let vx = ((targetX - sx) / flightTime) * 1.13;
-    let vz = ((targetZ - sz) / flightTime) * 1.13;
-    // +spinX during +Z travel causes downward Magnus acceleration (-0.0022 * spinX * vz)
-    const aMagnusEst = -0.0022 * spinX * vz;
-    const effG = Math.max(0.6, gEff - aMagnusEst);
-    let vy = (ty - sy + 0.5 * effG * flightTime * flightTime) / flightTime;
-
-    const fitMaxSpeed = () => {
-      const cap = maxSpd * 0.98;
-      const spd = Math.hypot(vx, vy, vz);
-      if (spd > cap && cap > 0) {
-        // Preserve loft enough to clear net rather than flattening downward blindly
-        const r = cap / spd;
-        vx *= r;
-        vy *= r;
-        vz *= r;
-      }
-    };
-    fitMaxSpeed();
-
-    // Closed-loop projectile refinement using exact game physics
-    for (let iter = 0; iter < 8; iter++) {
-      const sim = {
-        pos: { x: sx, y: sy, z: sz },
-        vel: { x: vx, y: vy, z: vz },
-        spin: { x: spinX, y: spinY, z: 0 },
-        active: true,
-        hitCooldown: [10, 10],
-      };
-
-      let outcome = null;
-      const maxSteps = Math.ceil((Math.max(flightTime * 2.5, 2.2)) / (1 / 90));
-      for (let s = 0; s < maxSteps && !outcome; s++) {
-        for (const ev of stepBallSubstep(sim, 1 / 90, null, null)) {
-          if (ev.type === 'netHit') {
-            outcome = { kind: 'net', pos: ev.pos };
-            break;
-          }
-          if (ev.type === 'courtBounce') {
-            outcome = { kind: 'bounce', side: ev.side, inBounds: ev.inBounds, pos: ev.pos };
-            break;
-          }
-        }
-        if (sim.pos.z * this.oppSide > COURT.halfLength + 3.5) {
-          outcome = { kind: 'long', pos: { ...sim.pos } };
-          break;
-        }
-      }
-
-      if (!willOut) {
-        if (
-          outcome &&
-          outcome.kind === 'bounce' &&
-          outcome.side === this.oppSide &&
-          outcome.inBounds &&
-          Math.abs(outcome.pos.x - targetX) < 0.75 &&
-          Math.abs(outcome.pos.z - targetZ) < 1.35
-        ) {
-          break;
-        }
-      } else if (outcome && outcome.kind === 'bounce' && outcome.side === this.oppSide && !outcome.inBounds) {
-        break;
-      }
-
-      if (!outcome || outcome.kind === 'net' || (outcome.kind === 'bounce' && outcome.side === this.side)) {
-        vy += 0.72 * sScale;
-        vz *= 1.04;
-      } else if (outcome.kind === 'long' || (outcome.kind === 'bounce' && outcome.pos.z * this.oppSide > targetZ * this.oppSide + 1.2)) {
-        const dzOver = outcome.pos.z * this.oppSide - targetZ * this.oppSide;
-        vy -= clamp(dzOver * 0.14 * sScale, 0.25 * sScale, 0.85 * sScale);
-        vz *= 0.91;
-        vx += ((targetX - outcome.pos.x) / Math.max(0.5, flightTime)) * 0.65;
-      } else if (outcome.kind === 'bounce' && outcome.side === this.oppSide) {
-        const errX = targetX - outcome.pos.x;
-        const errZ = (targetZ - outcome.pos.z) * this.oppSide;
-        vx += (errX / Math.max(0.5, flightTime)) * 0.72;
-        if (errZ < -0.5) {
-          vy -= 0.35 * sScale;
-          vz *= 0.94;
-        } else if (errZ > 0.5) {
-          vy += 0.42 * sScale;
-          vz *= 1.05;
-        }
-      }
-      fitMaxSpeed();
-    }
-
-    const horiz = Math.max(0.4, Math.hypot(vx, vz));
-    const yaw = clamp(Math.atan2(this.side * vx, Math.max(0.4, -this.side * vz)), -COURT_LIMITS.maxYaw, COURT_LIMITS.maxYaw);
-    const pitch = clamp(Math.atan2(vy, horiz), COURT_LIMITS.minPitch, COURT_LIMITS.maxPitch);
+    const horiz = Math.max(0.4, Math.hypot(vel.x, vel.z));
+    const yaw = clamp(Math.atan2(this.side * vel.x, Math.max(0.4, -this.side * vel.z)), -COURT_LIMITS.maxYaw, COURT_LIMITS.maxYaw);
+    const pitch = clamp(Math.atan2(vel.y, horiz), COURT_LIMITS.minPitch, COURT_LIMITS.maxPitch);
 
     return {
-      vel: { x: vx, y: vy, z: vz },
-      spin: { x: spinX, y: spinY, z: 0 },
+      vel,
+      spin,
       yaw,
       pitch,
     };
