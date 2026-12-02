@@ -630,13 +630,21 @@ function collideBallWithPaddle(ball, prevPos, paddle, paddleIndex, events, isSer
       typeof paddle.powerLevel === 'number'
         ? Math.max(0, Math.min(1, paddle.powerLevel))
         : 0.5;
-    // Lob stays spin-neutral so it drops cleanly; LT fast drives add topspin (more for short dip, sleeker for deep lasers)
-    const dCtrl = Math.max(-1, Math.min(1, paddle.depthControl || 0));
-    const spinBase = dCtrl > 0 ? 20 : 28;
-    const driveTopspin = powerLevel > 0.35 ? -paddle.side * ((powerLevel - 0.35) / 0.65) * spinBase : 0;
+    // LS / WASD momentum at impact shapes spin on top of LT arc/speed & RS target:
+    // Forward = Topspin, Backward = Slice, Left/Right = Sidespin, Still = Flat
+    const lsX = Math.max(-1, Math.min(1, paddle.lsMove?.x || 0));
+    const lsFwd = Math.max(-1, Math.min(1, -(paddle.lsMove?.z || 0)));
+    const lsFwdAct = Math.abs(lsFwd) > 0.18 ? ((Math.abs(lsFwd) - 0.18) / 0.82) * Math.sign(lsFwd) : 0;
+    const lsXAct = Math.abs(lsX) > 0.25 ? ((Math.abs(lsX) - 0.25) / 0.75) * Math.sign(lsX) : 0;
+
+    const ltTopspin = powerLevel > 0.35 && lsFwdAct >= 0 ? ((powerLevel - 0.35) / 0.65) * 65 : 0;
+    const lsTopOrSlice = lsFwdAct >= 0 ? lsFwdAct * 155 : lsFwdAct * 165;
+    const netTopspin = lsFwdAct < 0 ? lsTopOrSlice : ltTopspin + lsTopOrSlice;
+    const lsSidespin = paddle.side * lsXAct * 155;
+
     const spinKeep = 0.25 + 0.35 * powerLevel;
-    ball.spin.x = ball.spin.x * spinKeep + driveTopspin;
-    ball.spin.y *= spinKeep;
+    ball.spin.x = ball.spin.x * spinKeep + -paddle.side * netTopspin;
+    ball.spin.y = ball.spin.y * spinKeep + lsSidespin;
     ball.spin.z *= spinKeep;
     clampSpin(ball.spin);
 

@@ -384,6 +384,8 @@ export class InputManager {
     const maxYaw = this.maxYawAngle;
     const maxPitch = this.maxPitchAngle;
     const sScale = getBallSpeedScale();
+    let lsMoveX = 0;
+    let lsMoveZ = 0;
 
     // Auto-match racket height to live ball height clamped within [minAutoHeight, maxAutoHeight] (0.90 m during serve)
     const minH = this.minAutoHeight;
@@ -435,6 +437,8 @@ export class InputManager {
       this.prevStartByPad[gamepadIndex] = startBtn;
 
       const moveSpeed = 13.5 * sens;
+      lsMoveX = lx;
+      lsMoveZ = ly;
       paddle.x = clamp(
         paddle.x + paddle.side * lx * moveSpeed * dt,
         COURT_LIMITS.minX,
@@ -469,6 +473,11 @@ export class InputManager {
       const kbX = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
       const kbZ = (this.keys.has('KeyS') ? 1 : 0) - (this.keys.has('KeyW') ? 1 : 0);
       const moveSpeed = 13.5 * sens;
+      if (kbX !== 0 || kbZ !== 0) {
+        const kbLen = Math.hypot(kbX, kbZ);
+        lsMoveX = kbX / kbLen;
+        lsMoveZ = kbZ / kbLen;
+      }
 
       if (kbX !== 0 || kbZ !== 0) {
         paddle.x = clamp(paddle.x + paddle.side * kbX * moveSpeed * dt, COURT_LIMITS.minX, COURT_LIMITS.maxX);
@@ -596,6 +605,11 @@ export class InputManager {
     if (autoPitch && autoTargetPitch !== null) {
       paddle.pitch += (autoTargetPitch - paddle.pitch) * (1 - Math.exp(-22 * dt));
     }
+
+    if (!paddle.lsMove) paddle.lsMove = { x: 0, z: 0 };
+    const lsAlpha = 1 - Math.exp(-16 * dt);
+    paddle.lsMove.x += (lsMoveX - paddle.lsMove.x) * lsAlpha;
+    paddle.lsMove.z += (lsMoveZ - paddle.lsMove.z) * lsAlpha;
 
     const effMinH = isServePhase ? Math.min(minH, defaultH) : minH;
     const effMaxH = isServePhase ? Math.max(maxH, defaultH) : maxH;
