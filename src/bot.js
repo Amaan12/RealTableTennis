@@ -25,6 +25,8 @@ const DIFFICULTY_CONFIG = {
     moveSpeed: 7.8 * COURT_SCALE,
     missChance: 0.22,
     outChance: 0.16,
+    minLt: 0.15,
+    maxLt: 0.50,
     minSpeedRatio: 0.58,
     maxSpeedRatio: 0.76,
     maxTargetX: 2.45 * COURT_SCALE,
@@ -38,6 +40,8 @@ const DIFFICULTY_CONFIG = {
     moveSpeed: 10.8 * COURT_SCALE,
     missChance: 0.10,
     outChance: 0.08,
+    minLt: 0.30,
+    maxLt: 0.72,
     minSpeedRatio: 0.68,
     maxSpeedRatio: 0.87,
     maxTargetX: 3.15 * COURT_SCALE,
@@ -51,6 +55,8 @@ const DIFFICULTY_CONFIG = {
     moveSpeed: 14.2 * COURT_SCALE,
     missChance: 0.03,
     outChance: 0.03,
+    minLt: 0.48,
+    maxLt: 0.88,
     minSpeedRatio: 0.76,
     maxSpeedRatio: 0.94,
     maxTargetX: 3.58 * COURT_SCALE,
@@ -64,6 +70,8 @@ const DIFFICULTY_CONFIG = {
     moveSpeed: 22.0 * COURT_SCALE,
     missChance: 0.0, // Highest difficulty never misses a reachable shot
     outChance: 0.0,  // Zero outs — maximum precision & shot randomization
+    minLt: 0.58,
+    maxLt: 0.98,
     minSpeedRatio: 0.74,
     maxSpeedRatio: 0.97,
     maxTargetX: 3.75 * COURT_SCALE,
@@ -133,16 +141,12 @@ export class BotPlayer {
   _computeProjectileShot(startPos, targetX, targetZ, opts) {
     const {
       speedRatio = 0.85,
+      powerLevel = 0.5,
       spinX = 0,
       spinY = 0,
-      isLob = false,
-      willOut = false,
+      maxYaw = COURT_LIMITS.maxYaw,
+      maxPitch = COURT_LIMITS.maxPitch,
     } = opts;
-
-    const sx = startPos.x;
-    const sy = Math.max(0.18, startPos.y);
-    const sz = startPos.z;
-    const ty = BALL.radius;
 
     const maxSpd = PADDLE.maxBallSpeed;
 
@@ -155,24 +159,25 @@ export class BotPlayer {
       };
     }
 
-    const powerLevel = isLob
-      ? randRange(0.0, 0.25)
-      : clamp((speedRatio - 0.5) / 0.5, 0.15, 0.95);
+    const travelZ = Math.max(2.0, Math.abs(startPos.z) + Math.abs(targetZ));
+    const maxOffsetFromYaw = travelZ * Math.tan(Math.max(0.05, maxYaw));
+    const clampedTargetX = clamp(targetX, startPos.x - maxOffsetFromYaw, startPos.x + maxOffsetFromYaw);
+
     const spin = { x: spinX, y: spinY, z: 0 };
     const vel = solveProjectileToTarget(
       startPos,
-      targetX,
+      clampedTargetX,
       targetZ,
       spin,
-      powerLevel,
+      clamp(powerLevel, 0, 1),
       this.side,
       maxSpd,
       maxSpd * clamp(speedRatio, 0.45, 0.98)
     );
 
     const horiz = Math.max(0.4, Math.hypot(vel.x, vel.z));
-    const yaw = clamp(Math.atan2(this.side * vel.x, Math.max(0.4, -this.side * vel.z)), -COURT_LIMITS.maxYaw, COURT_LIMITS.maxYaw);
-    const pitch = clamp(Math.atan2(vel.y, horiz), COURT_LIMITS.minPitch, COURT_LIMITS.maxPitch);
+    const yaw = clamp(Math.atan2(this.side * vel.x, Math.max(0.4, -this.side * vel.z)), -maxYaw, maxYaw);
+    const pitch = clamp(Math.atan2(vel.y, horiz), -maxPitch, maxPitch);
 
     return {
       vel,
@@ -231,7 +236,7 @@ export class BotPlayer {
     return findBallIntercept(ball, this.side, 3.5 / Math.max(0.25, sScale), alreadyBounced, maxReachY);
   }
 
-  _buildRallyPlan(ball, opponentPaddle, cfg, alreadyBounced, noOutPractice = false) {
+  _buildRallyPlan(ball, opponentPaddle, cfg, alreadyBounced, noOutPractice = false, maxYaw = COURT_LIMITS.maxYaw, maxPitch = COURT_LIMITS.maxPitch) {
     const sScale = getBallSpeedScale();
     const best = this._pickBotIntercept(ball, alreadyBounced, noOutPractice);
     if (!best) return null;
@@ -280,6 +285,9 @@ export class BotPlayer {
 
     const isLob = !willOut && Math.random() < cfg.lobChance;
     const speedRatio = randRange(cfg.minSpeedRatio, cfg.maxSpeedRatio);
+    const powerLevel = isLob
+      ? randRange(cfg.minLt, cfg.minLt + (cfg.maxLt - cfg.minLt) * 0.35)
+      : randRange(cfg.minLt, cfg.maxLt);
 
     let spinX = 0;
     let spinY = 0;
@@ -297,7 +305,7 @@ export class BotPlayer {
       { x: bx, y: by, z: bz },
       targetX,
       targetZ,
-      { speedRatio, spinX, spinY, isLob, willOut }
+      { speedRatio, powerLevel, spinX, spinY, maxYaw, maxPitch }
     );
 
     const missOffsetX = willMiss ? (bx >= 0 ? -0.68 : 0.68) : 0;
@@ -324,7 +332,7 @@ export class BotPlayer {
     };
   }
 
-  _buildServePlan(opponentPaddle, cfg) {
+  _buildServePlan(opponentPaddle, cfg, maxYaw = COURT_LIMITS.maxYaw, maxPitch = COURT_LIMITS.maxPitch) {
     const sScale = getBallSpeedScale();
     const willOut = Math.random() < cfg.outChance * 0.75; // occasional fault on lower difficulties, 0 on Pro
     const serveX = (Math.random() < 0.5 ? 1 : -1) * randRange(0.8 * COURT_SCALE, 2.2 * COURT_SCALE);
@@ -349,10 +357,11 @@ export class BotPlayer {
       targetZ,
       {
         speedRatio: cfg.serveSpeedRatio,
+        powerLevel: randRange(Math.max(0.55, cfg.minLt), cfg.maxLt),
         spinX,
         spinY,
-        isLob: false,
-        willOut,
+        maxYaw,
+        maxPitch,
       }
     );
 
@@ -368,6 +377,8 @@ export class BotPlayer {
       noOutPractice = false,
       playerMoveSpeed = 10.8,
       autoHeightLerpSpeed = 50,
+      maxYawAngle = COURT_LIMITS.maxYaw,
+      maxPitchAngle = COURT_LIMITS.maxPitch,
     } = opts;
     const cfg = DIFFICULTY_CONFIG[this.difficulty] || DIFFICULTY_CONFIG.medium;
     const maxAxisSpeed = noOutPractice ? Math.max(playerMoveSpeed, 18.0 * COURT_SCALE) : playerMoveSpeed;
@@ -385,7 +396,7 @@ export class BotPlayer {
     if (rallyPhase === 'waiting_serve' && serverIndex === this.playerIndex) {
       this.activePlan = null;
       if (!this.servePlan) {
-        this.servePlan = this._buildServePlan(opponentPaddle, cfg);
+        this.servePlan = this._buildServePlan(opponentPaddle, cfg, maxYawAngle, maxPitchAngle);
       }
       this.serveTimer += dt;
       this.targetX = this.servePlan.serveX;
@@ -406,7 +417,7 @@ export class BotPlayer {
 
     if (rallyPhase === 'serve_toss' && serverIndex === this.playerIndex) {
       if (!this.servePlan) {
-        this.servePlan = this._buildServePlan(opponentPaddle, cfg);
+        this.servePlan = this._buildServePlan(opponentPaddle, cfg, maxYawAngle, maxPitchAngle);
       }
       this.serveTimer += dt;
       const plan = this.servePlan;
@@ -455,13 +466,13 @@ export class BotPlayer {
     const alreadyBounced = rallyPhase === 'rally_bounced' || rallyPhase === 'serve_bounced';
 
     if (ballComing && !this.wasBallComing) {
-      this.activePlan = this._buildRallyPlan(ball, opponentPaddle, cfg, alreadyBounced, noOutPractice);
+      this.activePlan = this._buildRallyPlan(ball, opponentPaddle, cfg, alreadyBounced, noOutPractice, maxYawAngle, maxPitchAngle);
     }
     this.wasBallComing = ballComing;
 
     // Re-refine once immediately after the ball actually bounces on Bot's side so court friction/spin is exact
     if (ballComing && alreadyBounced && (!this.activePlan || !this.activePlan.postBounceRefined)) {
-      const refined = this._buildRallyPlan(ball, opponentPaddle, cfg, true, noOutPractice);
+      const refined = this._buildRallyPlan(ball, opponentPaddle, cfg, true, noOutPractice, maxYawAngle, maxPitchAngle);
       if (refined) {
         if (this.activePlan) {
           refined.willMiss = this.activePlan.willMiss;

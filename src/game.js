@@ -1791,6 +1791,8 @@ class TennisGame {
       noOutPractice: this.noOutPractice,
       playerMoveSpeed: 13.5 * this.input.sensitivity,
       autoHeightLerpSpeed: this.input.autoHeightLerpSpeed,
+      maxYawAngle: this.input.maxYawAngle,
+      maxPitchAngle: this.input.maxPitchAngle,
     };
 
     if (this.mode === 'bot') {
