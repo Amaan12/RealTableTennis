@@ -52,14 +52,14 @@ export const PADDLE = {
   forceMultiplier: 1.0,
   serveForceMultiplier: 1.5,
   ltMinClearance: 0.20, // meters above NET.topY at LT = 1 (fast net-skimming drive)
-  ltMaxClearance: 2.30, // meters above NET.topY at LT = 0 (high arc)
+  ltMaxClearance: 2.50, // meters above NET.topY at LT = 0 (high arc)
 };
 
 export function setLtClearanceRange(minVal, maxVal) {
   const rawLo = Number(minVal);
   const rawHi = Number(maxVal);
-  const lo = Number.isFinite(rawLo) ? Math.max(0.04, Math.min(2.46, rawLo)) : PADDLE.ltMinClearance;
-  const hi = Number.isFinite(rawHi) ? Math.max(lo + 0.04, Math.min(2.50, rawHi)) : Math.max(lo + 0.04, PADDLE.ltMaxClearance);
+  const lo = Number.isFinite(rawLo) ? Math.max(0.04, Math.min(8.0, rawLo)) : PADDLE.ltMinClearance;
+  const hi = Number.isFinite(rawHi) ? Math.max(lo + 0.04, Math.min(8.5, rawHi)) : Math.max(lo + 0.04, PADDLE.ltMaxClearance);
   PADDLE.ltMinClearance = lo;
   PADDLE.ltMaxClearance = hi;
 }
