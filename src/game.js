@@ -89,7 +89,7 @@ class TennisGame {
     });
 
     this.mode = 'bot'; // 'bot' | 'online'
-    this.cameraPreset = 'auto';
+    this.cameraPreset = 'custom';
     this.customCamera = { height: 5.50, forward: -6.0, pitch: -25, fov: 50 };
     this.gamesToWin = 6;
     this.infiniteMatch = false;
@@ -1787,6 +1787,12 @@ class TennisGame {
       autoDepth: this.autoDepth,
     };
 
+    const botOpts = {
+      noOutPractice: this.noOutPractice,
+      playerMoveSpeed: 13.5 * this.input.sensitivity,
+      autoHeightLerpSpeed: this.input.autoHeightLerpSpeed,
+    };
+
     if (this.mode === 'bot') {
       if (this.autoPlayerBot) {
         this.playerBot.setPlayerIndex(0);
@@ -1797,7 +1803,7 @@ class TennisGame {
           this.rallyPhase,
           this.match.serverIndex,
           dt,
-          { noOutPractice: this.noOutPractice }
+          botOpts
         );
         this._applyBotShotAction(pBotAct, 0);
       } else {
@@ -1818,7 +1824,7 @@ class TennisGame {
           this.rallyPhase,
           this.match.serverIndex,
           dt,
-          { noOutPractice: this.noOutPractice }
+          botOpts
         );
         this._applyBotShotAction(botAct, 1);
       }
@@ -1834,7 +1840,7 @@ class TennisGame {
           this.rallyPhase,
           this.match.serverIndex,
           dt,
-          { noOutPractice: this.noOutPractice }
+          botOpts
         );
         this._applyBotShotAction(pBotAct, li);
       } else {

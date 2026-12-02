@@ -364,8 +364,13 @@ export class BotPlayer {
   }
 
   update(paddle, ball, opponentPaddle, rallyPhase, serverIndex, dt, opts = {}) {
-    const { noOutPractice = false } = opts;
+    const {
+      noOutPractice = false,
+      playerMoveSpeed = 10.8,
+      autoHeightLerpSpeed = 50,
+    } = opts;
     const cfg = DIFFICULTY_CONFIG[this.difficulty] || DIFFICULTY_CONFIG.medium;
+    const maxAxisSpeed = noOutPractice ? Math.max(playerMoveSpeed, 18.0 * COURT_SCALE) : playerMoveSpeed;
     this.swingCooldown = Math.max(0, this.swingCooldown - dt);
     if (this.pushTimer > 0) {
       this.pushTimer -= dt;
@@ -389,7 +394,7 @@ export class BotPlayer {
       this.targetYaw = this.servePlan.shot.yaw;
       this.targetPitch = this.servePlan.shot.pitch;
       paddle.rtPushTarget = 0;
-      this._movePaddle(paddle, cfg.moveSpeed, dt);
+      this._movePaddle(paddle, maxAxisSpeed, maxAxisSpeed, dt, autoHeightLerpSpeed);
       advancePaddleKinematics(paddle, dt, 8.0, 0.65);
 
       if (this.serveTimer >= 0.72) {
@@ -410,7 +415,7 @@ export class BotPlayer {
       this.targetHeight = COURT_LIMITS.fixedHeight;
       this.targetYaw = plan.shot.yaw;
       this.targetPitch = plan.shot.pitch;
-      this._movePaddle(paddle, cfg.moveSpeed, dt);
+      this._movePaddle(paddle, maxAxisSpeed, maxAxisSpeed, dt, autoHeightLerpSpeed);
 
       const inStrikeWindow =
         ball.active &&
@@ -477,13 +482,14 @@ export class BotPlayer {
       this.targetHeight = plan.visualHeight;
       this.targetYaw = plan.shot.yaw;
       this.targetPitch = plan.shot.pitch;
-      const moveSpd = noOutPractice ? Math.max(cfg.moveSpeed, 18.0 * COURT_SCALE) : cfg.moveSpeed;
-      this._movePaddle(paddle, moveSpd, dt);
+
+      const dz = (plan.interceptPos.z - ball.pos.z) * this.side;
+      const tToContact = Math.max(0.06, dz / Math.max(0.5, ball.vel.z * this.side));
+      const speedX = Math.min(maxAxisSpeed, Math.abs(this.targetX - paddle.x) / tToContact);
+      const speedZ = Math.min(maxAxisSpeed, Math.abs(this.targetZDist - paddle.zDist) / tToContact);
+      this._movePaddle(paddle, speedX, speedZ, dt, autoHeightLerpSpeed);
 
       // Trigger visual swing punch just before ball reaches contact plane
-      const dz = (plan.interceptPos.z - ball.pos.z) * this.side;
-      const tToContact = dz / Math.max(0.5, ball.vel.z * this.side);
-
       if (!plan.swung && this.swingCooldown <= 0 && (tToContact <= 0.08 || dz <= 0.45)) {
         paddle.rtPushTarget = clamp(
           Math.hypot(plan.shot.vel.x, plan.shot.vel.y, plan.shot.vel.z) / Math.max(1, PADDLE.maxBallSpeed),
@@ -505,7 +511,7 @@ export class BotPlayer {
 
       if (canLegallyStrike) {
         const dx = Math.abs(ball.pos.x - paddle.x);
-        const reachable = noOutPractice || this.difficulty === 'pro' || dx < 1.15;
+        const reachable = noOutPractice || dx < 1.15;
         if (reachable) {
           plan.hitApplied = true;
           this.swingCooldown = 0.36;
@@ -544,19 +550,17 @@ export class BotPlayer {
       this.targetPitch = 0.08;
     }
 
-    this._movePaddle(paddle, cfg.moveSpeed, dt);
+    this._movePaddle(paddle, maxAxisSpeed * 0.72, maxAxisSpeed * 0.72, dt, autoHeightLerpSpeed);
     advancePaddleKinematics(paddle, dt, 8.0, 0.65);
     return {};
   }
 
-  _movePaddle(paddle, speed, dt) {
-    paddle.x = moveTowards(paddle.x, this.targetX, speed * dt);
-    paddle.zDist = moveTowards(paddle.zDist, this.targetZDist, speed * 1.1 * dt);
-    paddle.height = moveTowards(
-      paddle.height ?? COURT_LIMITS.fixedHeight,
-      this.targetHeight,
-      speed * 0.65 * dt
-    );
+  _movePaddle(paddle, speedX, speedZ, dt, heightLerpSpeed = 50) {
+    paddle.x = moveTowards(paddle.x, this.targetX, speedX * dt);
+    paddle.zDist = moveTowards(paddle.zDist, this.targetZDist, speedZ * dt);
+    const hAlpha = 1 - Math.exp(-Math.max(1, heightLerpSpeed) * dt);
+    const curH = paddle.height ?? COURT_LIMITS.fixedHeight;
+    paddle.height = curH + (this.targetHeight - curH) * hAlpha;
     const rotK = 1 - Math.exp(-18 * dt);
     paddle.yaw += (this.targetYaw - paddle.yaw) * rotK;
     paddle.pitch += (this.targetPitch - paddle.pitch) * rotK;
