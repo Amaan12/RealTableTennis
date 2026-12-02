@@ -809,7 +809,7 @@ export class SceneRenderer {
     this.aimMarker.scale.setScalar(Math.max(1.05, Math.min(1.85, 0.85 + distFromCam * 0.032)));
   }
 
-  updateCamera(mode, cameraPreset, focusPaddle, dt) {
+  updateCamera(mode, cameraPreset, focusPaddle, dt, customCam = null) {
     let view = cameraPreset;
     const localSide = focusPaddle ? focusPaddle.side : 1;
     if (view === 'auto') {
@@ -817,7 +817,26 @@ export class SceneRenderer {
       else view = localSide === -1 ? 'p2' : 'p1';
     }
 
-    if (view === 'p1' || view === 'p2') {
+    if (view === 'custom') {
+      const s = localSide;
+      const px = focusPaddle ? focusPaddle.pos.x : 0;
+      const pz = focusPaddle ? focusPaddle.pos.z : s * 12.4 * COURT_SCALE;
+      const camY = customCam?.height ?? 3.45;
+      const fwd = customCam?.forward ?? -5.8;
+      const pitchDeg = customCam?.pitch ?? -10;
+      const pitchRad = (pitchDeg * Math.PI) / 180;
+
+      const camX = px * 0.84;
+      const camZ = pz - s * fwd;
+      const lookDist = 12.0;
+
+      this.desiredCamPos.set(camX, camY, camZ);
+      this.desiredLookAt.set(
+        px * 0.45,
+        camY + Math.sin(pitchRad) * lookDist,
+        camZ - s * Math.cos(pitchRad) * lookDist
+      );
+    } else if (view === 'p1' || view === 'p2') {
       const s = view === 'p2' ? -1 : 1;
       const px = focusPaddle ? focusPaddle.pos.x : 0;
       const pz = focusPaddle ? focusPaddle.pos.z : s * 12.4 * COURT_SCALE;

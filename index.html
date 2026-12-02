@@ -161,7 +161,31 @@
               <option value="p1">Behind Player 1</option>
               <option value="broadcast">Broadcast 3/4</option>
               <option value="side">Side Court</option>
+              <option value="custom">Custom (Racket)</option>
             </select>
+          </div>
+          <div id="customCamBox" class="hidden">
+            <div class="slider-row">
+              <div class="slider-label">
+                <span>Cam Height</span>
+                <span id="camHeightVal" class="mono">3.45 m</span>
+              </div>
+              <input id="camHeightSlider" type="range" min="0.50" max="8.00" step="0.05" value="3.45" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label">
+                <span>Cam Forward Dist</span>
+                <span id="camForwardVal" class="mono">-5.8 m</span>
+              </div>
+              <input id="camForwardSlider" type="range" min="-12.0" max="4.0" step="0.1" value="-5.8" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label">
+                <span>Cam Pitch</span>
+                <span id="camPitchVal" class="mono">-10°</span>
+              </div>
+              <input id="camPitchSlider" type="range" min="-45" max="15" step="1" value="-10" />
+            </div>
           </div>
           <label class="toggle-row" for="servePracticeToggle">
             <span>Serve Practice</span>

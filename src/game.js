@@ -90,6 +90,7 @@ class TennisGame {
 
     this.mode = 'bot'; // 'bot' | 'online'
     this.cameraPreset = 'auto';
+    this.customCamera = { height: 3.45, forward: -5.8, pitch: -10 };
     this.gamesToWin = 6;
     this.infiniteMatch = false;
     this.servePractice = false;
@@ -197,6 +198,13 @@ class TennisGame {
       envSelect: id('envSelect'),
       timeSelect: id('timeSelect'),
       cameraSelect: id('cameraSelect'),
+      customCamBox: id('customCamBox'),
+      camHeightSlider: id('camHeightSlider'),
+      camHeightVal: id('camHeightVal'),
+      camForwardSlider: id('camForwardSlider'),
+      camForwardVal: id('camForwardVal'),
+      camPitchSlider: id('camPitchSlider'),
+      camPitchVal: id('camPitchVal'),
       servePracticeToggle: id('servePracticeToggle'),
       shotPracticeToggle: id('shotPracticeToggle'),
       noOutPracticeToggle: id('noOutPracticeToggle'),
@@ -356,9 +364,33 @@ class TennisGame {
     this.dom.envSelect.addEventListener('change', syncEnvironment);
     this.dom.timeSelect.addEventListener('change', syncEnvironment);
 
+    const syncCustomCamUi = () => {
+      this.dom.customCamBox.classList.toggle('hidden', this.cameraPreset !== 'custom');
+    };
     this.dom.cameraSelect.addEventListener('change', () => {
       this.cameraPreset = this.dom.cameraSelect.value;
+      syncCustomCamUi();
     });
+    syncCustomCamUi();
+
+    const bindLocalSlider = (sliderEl, valEl, onVal, formatFn) => {
+      const update = () => {
+        const v = parseFloat(sliderEl.value);
+        valEl.textContent = formatFn(v);
+        onVal(v);
+      };
+      sliderEl.addEventListener('input', update);
+      update();
+    };
+    bindLocalSlider(this.dom.camHeightSlider, this.dom.camHeightVal, (v) => {
+      this.customCamera.height = v;
+    }, (v) => `${v.toFixed(2)} m`);
+    bindLocalSlider(this.dom.camForwardSlider, this.dom.camForwardVal, (v) => {
+      this.customCamera.forward = v;
+    }, (v) => `${v.toFixed(1)} m`);
+    bindLocalSlider(this.dom.camPitchSlider, this.dom.camPitchVal, (v) => {
+      this.customCamera.pitch = v;
+    }, (v) => `${Math.round(v)}°`);
 
     const bindPracticeToggle = (toggleEl, activeKey, otherKeys, label) => {
       toggleEl.addEventListener('change', () => {
@@ -1948,7 +1980,7 @@ class TennisGame {
       : null;
     this.renderer.updateAimMarker(aimTarget, dt);
 
-    this.renderer.updateCamera(this.mode, this.cameraPreset, focusPaddle, dt);
+    this.renderer.updateCamera(this.mode, this.cameraPreset, focusPaddle, dt, this.customCamera);
     this.renderer.syncState(this.ball, this.paddles, dt);
     this.renderer.render();
 
