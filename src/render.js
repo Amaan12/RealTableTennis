@@ -855,6 +855,12 @@ export class SceneRenderer {
       this.desiredLookAt.set(0, 0.8, 0);
     }
 
+    const targetFov = view === 'custom' ? (customCam?.fov ?? 48) : 48;
+    if (this.camera.fov !== targetFov) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
     const alpha = 1 - Math.exp(-9 * dt);
     this.camera.position.lerp(this.desiredCamPos, alpha);
     this.cameraTarget.lerp(this.desiredLookAt, alpha);

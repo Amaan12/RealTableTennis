@@ -90,7 +90,7 @@ class TennisGame {
 
     this.mode = 'bot'; // 'bot' | 'online'
     this.cameraPreset = 'auto';
-    this.customCamera = { height: 3.45, forward: -5.8, pitch: -10 };
+    this.customCamera = { height: 3.45, forward: -5.8, pitch: -10, fov: 48 };
     this.gamesToWin = 6;
     this.infiniteMatch = false;
     this.servePractice = false;
@@ -205,6 +205,8 @@ class TennisGame {
       camForwardVal: id('camForwardVal'),
       camPitchSlider: id('camPitchSlider'),
       camPitchVal: id('camPitchVal'),
+      camFovSlider: id('camFovSlider'),
+      camFovVal: id('camFovVal'),
       servePracticeToggle: id('servePracticeToggle'),
       shotPracticeToggle: id('shotPracticeToggle'),
       noOutPracticeToggle: id('noOutPracticeToggle'),
@@ -390,6 +392,9 @@ class TennisGame {
     }, (v) => `${v.toFixed(1)} m`);
     bindLocalSlider(this.dom.camPitchSlider, this.dom.camPitchVal, (v) => {
       this.customCamera.pitch = v;
+    }, (v) => `${Math.round(v)}°`);
+    bindLocalSlider(this.dom.camFovSlider, this.dom.camFovVal, (v) => {
+      this.customCamera.fov = v;
     }, (v) => `${Math.round(v)}°`);
 
     const bindPracticeToggle = (toggleEl, activeKey, otherKeys, label) => {
